@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import frappe
+
+from white_label.boot import clear_cache
+from white_label.spa_defaults import get_defaults as get_spa_defaults
+
+
+def get_app_meta(app: str) -> dict:
+	# frappe.get_hooks(key, app_name=app) returns the value declared in that
+	# specific app's hooks.py.
+	def _first(key: str, default: str | None = None) -> str | None:
+		values = frappe.get_hooks(key, app_name=app) or []
+		if isinstance(values, list) and values:
+			return values[0]
+		if isinstance(values, str):
+			return values
+		return default
+
+	return {
+		"app_name": app,
+		"title": _first("app_title", app),
+		"publisher": _first("app_publisher"),
+		"description": _first("app_description"),
+		"logo_url": _first("app_logo_url"),
+		"home": _first("app_home", f"/app/{app}"),
+		"license": _first("app_license"),
+	}
+
+
+@frappe.whitelist()
+def list_installed_apps() -> list[dict]:
+	frappe.only_for("System Manager")
+	return [get_app_meta(a) for a in frappe.get_installed_apps()]
+
+
+@frappe.whitelist()
+def sync_installed_apps() -> dict:
+	# Rows for uninstalled apps are intentionally kept so reinstalling
+	# preserves whatever branding the admin had configured.
+	created: list[str] = []
+	updated: list[str] = []
+
+	existing = {
+		d.app_name: d.name
+		for d in frappe.get_all("App Branding Config", fields=["name", "app_name"])
+	}
+
+	for app in frappe.get_installed_apps():
+		meta = get_app_meta(app)
+		spa_defaults = get_spa_defaults(app)
+		if app not in existing:
+			doc = frappe.new_doc("App Branding Config")
+			doc.app_name = app
+			doc.original_title = meta["title"]
+			doc.is_active = 0  # opt-in per app
+			_apply_spa_defaults(doc, spa_defaults)
+			doc.insert(ignore_permissions=True)
+			created.append(app)
+		else:
+			row = frappe.get_doc("App Branding Config", existing[app])
+			dirty = False
+			if row.original_title != meta["title"]:
+				row.original_title = meta["title"]
+				dirty = True
+			# Fill blank SPA fields with current defaults; never overwrite
+			# values the admin has set.
+			if spa_defaults and _apply_spa_defaults(row, spa_defaults, only_blanks=True):
+				dirty = True
+			if dirty:
+				row.save(ignore_permissions=True)
+				updated.append(app)
+
+	frappe.db.commit()
+	clear_cache()
+	return {"created": created, "updated": updated, "total_installed": len(frappe.get_installed_apps())}
+
+
+def _apply_spa_defaults(doc, defaults: dict | None, only_blanks: bool = False) -> bool:
+	# Returns True if any field was written.
+	# only_blanks=True preserves admin-set values during migrations.
+	if not defaults:
+		return False
+
+	field_map = {
+		"is_spa": True,
+		"spa_route_prefix": defaults.get("route_prefix"),
+		"spa_inject_bundle": True,
+		"spa_hide_about_selectors": "\n".join(defaults.get("hide_about") or []),
+		"spa_hide_help_selectors": "\n".join(defaults.get("hide_help") or []),
+		"spa_hide_onboarding_selectors": "\n".join(defaults.get("hide_onboarding") or []),
+		"spa_hide_extra_selectors": "\n".join(defaults.get("hide_extra") or []),
+		"spa_logo_replace_selectors": "\n".join(defaults.get("logo_replace") or []),
+	}
+	changed = False
+	for field, value in field_map.items():
+		if value in (None, ""):
+			continue
+		current = doc.get(field)
+		if only_blanks and current not in (None, "", 0):
+			continue
+		if current != value:
+			doc.set(field, value)
+			changed = True
+	return changed

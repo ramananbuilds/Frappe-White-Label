@@ -1,0 +1,73 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-05-23 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "find",
+  "replace",
+  "column_break_1",
+  "case_sensitive",
+  "whole_word",
+  "is_regex",
+  "enabled"
+ ],
+ "fields": [
+  {
+   "fieldname": "find",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Find",
+   "reqd": 1,
+   "description": "Text to search for. Supports plain strings or regex (when 'Is Regex' is enabled)."
+  },
+  {
+   "fieldname": "replace",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Replace With",
+   "description": "Replacement text. Leave blank to remove the matched text entirely."
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "case_sensitive",
+   "fieldtype": "Check",
+   "label": "Case Sensitive"
+  },
+  {
+   "default": "1",
+   "fieldname": "whole_word",
+   "fieldtype": "Check",
+   "label": "Whole Word Only",
+   "description": "Only match the find string when it is a whole word (ignored if 'Is Regex' is enabled)."
+  },
+  {
+   "default": "0",
+   "fieldname": "is_regex",
+   "fieldtype": "Check",
+   "label": "Is Regex"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-05-23 00:00:00",
+ "modified_by": "Administrator",
+ "module": "White Label",
+ "name": "Branding Text Replacement",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC"
+}

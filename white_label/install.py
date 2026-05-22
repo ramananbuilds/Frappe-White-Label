@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+
+import frappe
+
+from white_label.api.apps import sync_installed_apps
+from white_label.boot import clear_cache
+
+DEFAULT_TEXT_REPLACEMENTS: list[dict] = [
+	{"find": "ERPNext", "replace": "", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe Framework", "replace": "", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe", "replace": "", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
+	{"find": "frappe.io", "replace": "", "whole_word": 0, "case_sensitive": 0, "enabled": 1},
+	{"find": "erpnext.com", "replace": "", "whole_word": 0, "case_sensitive": 0, "enabled": 1},
+]
+
+DEFAULT_BLOCKED_URLS: list[dict] = [
+	{"pattern": "frappe.io", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe homepage"},
+	{"pattern": "frappeframework.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe docs"},
+	{"pattern": "erpnext.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "ERPNext marketing site"},
+	{"pattern": "docs.erpnext.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "ERPNext docs"},
+	{"pattern": "discuss.frappe.io", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe forum"},
+	{"pattern": "github.com/frappe", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe GitHub"},
+	{"pattern": "x.com/frappetech", "match_type": "contains", "action": "remove", "enabled": 1},
+	{"pattern": "twitter.com/frappetech", "match_type": "contains", "action": "remove", "enabled": 1},
+	{"pattern": "youtube.com/@frappetech", "match_type": "contains", "action": "remove", "enabled": 1},
+	{"pattern": "linkedin.com/company/frappe-tech", "match_type": "contains", "action": "remove", "enabled": 1},
+	{"pattern": "instagram.com/frappetech", "match_type": "contains", "action": "remove", "enabled": 1},
+]
+
+
+def after_install() -> None:
+	_seed_settings()
+	sync_installed_apps()
+	clear_cache()
+
+
+def after_migrate() -> None:
+	sync_installed_apps()
+	clear_cache()
+
+
+def before_uninstall() -> None:
+	clear_cache()
+
+
+def _seed_settings() -> None:
+	settings = frappe.get_doc("White Label Settings")
+
+	if not settings.global_text_replacements:
+		for row in DEFAULT_TEXT_REPLACEMENTS:
+			settings.append("global_text_replacements", row)
+
+	if not settings.blocked_url_patterns:
+		for row in DEFAULT_BLOCKED_URLS:
+			settings.append("blocked_url_patterns", row)
+
+	if settings.is_new() or settings.has_value_changed("global_text_replacements") or settings.has_value_changed("blocked_url_patterns"):
+		settings.save(ignore_permissions=True)

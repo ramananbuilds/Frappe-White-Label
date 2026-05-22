@@ -1,0 +1,557 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-05-23 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "issingle": 1,
+ "field_order": [
+  "section_master",
+  "enabled",
+  "brand_name",
+  "column_break_master",
+  "tagline",
+  "support_email",
+  "support_url",
+  "section_global_assets",
+  "global_logo",
+  "global_favicon",
+  "column_break_assets",
+  "splash_image",
+  "login_background",
+  "section_visibility",
+  "hide_about_dialog",
+  "hide_help_menu",
+  "hide_setup_wizard",
+  "hide_onboarding_tours",
+  "column_break_visibility",
+  "hide_keyboard_shortcuts",
+  "hide_powered_by",
+  "hide_release_notes",
+  "section_theme",
+  "theme_enabled",
+  "primary_color",
+  "text_color",
+  "link_color",
+  "column_break_theme_1",
+  "background_color",
+  "surface_color",
+  "border_color",
+  "muted_color",
+  "section_theme_chrome",
+  "navbar_bg",
+  "navbar_text_color",
+  "column_break_theme_chrome",
+  "sidebar_bg",
+  "sidebar_text_color",
+  "section_theme_status",
+  "success_color",
+  "warning_color",
+  "column_break_theme_status",
+  "danger_color",
+  "info_color",
+  "section_typography",
+  "font_family",
+  "heading_font_family",
+  "monospace_font_family",
+  "column_break_typo",
+  "base_font_size",
+  "heading_font_weight",
+  "font_import_url",
+  "section_shape",
+  "border_radius",
+  "card_shadow",
+  "column_break_shape",
+  "navbar_height",
+  "sidebar_width",
+  "section_css_vars",
+  "extra_css_variables",
+  "section_url_policy",
+  "url_policy_enabled",
+  "blocked_url_patterns",
+  "section_text_policy",
+  "text_replacement_enabled",
+  "scan_attributes",
+  "column_break_text",
+  "scan_text_nodes",
+  "scan_titles_and_meta",
+  "global_text_replacements",
+  "section_server_branding",
+  "email_branding_enabled",
+  "pdf_branding_enabled",
+  "column_break_server",
+  "sync_otp_issuer",
+  "pwa_manifest_enabled",
+  "section_advanced",
+  "extra_app_include_js",
+  "extra_app_include_css",
+  "column_break_advanced",
+  "custom_css",
+  "debug_logging"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_master",
+   "fieldtype": "Section Break",
+   "label": "Master"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "White Label Enabled",
+   "description": "Master switch. When off, no branding overrides are applied."
+  },
+  {
+   "fieldname": "brand_name",
+   "fieldtype": "Data",
+   "label": "Brand Name",
+   "description": "Default replacement for 'Frappe' / 'ERPNext' across the UI."
+  },
+  {
+   "fieldname": "column_break_master",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tagline",
+   "fieldtype": "Data",
+   "label": "Tagline"
+  },
+  {
+   "fieldname": "support_email",
+   "fieldtype": "Data",
+   "label": "Support Email"
+  },
+  {
+   "fieldname": "support_url",
+   "fieldtype": "Data",
+   "label": "Support URL"
+  },
+  {
+   "fieldname": "section_global_assets",
+   "fieldtype": "Section Break",
+   "label": "Global Assets"
+  },
+  {
+   "fieldname": "global_logo",
+   "fieldtype": "Attach Image",
+   "label": "Global Logo",
+   "description": "Used as fallback when an app has no custom logo."
+  },
+  {
+   "fieldname": "global_favicon",
+   "fieldtype": "Attach Image",
+   "label": "Global Favicon"
+  },
+  {
+   "fieldname": "column_break_assets",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "splash_image",
+   "fieldtype": "Attach Image",
+   "label": "Splash Image"
+  },
+  {
+   "fieldname": "login_background",
+   "fieldtype": "Attach Image",
+   "label": "Login Background"
+  },
+  {
+   "fieldname": "section_visibility",
+   "fieldtype": "Section Break",
+   "label": "Global Visibility Controls"
+  },
+  {
+   "default": "1",
+   "fieldname": "hide_about_dialog",
+   "fieldtype": "Check",
+   "label": "Hide About Dialog"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_help_menu",
+   "fieldtype": "Check",
+   "label": "Hide Help Menu"
+  },
+  {
+   "default": "1",
+   "fieldname": "hide_setup_wizard",
+   "fieldtype": "Check",
+   "label": "Hide Setup Wizard"
+  },
+  {
+   "default": "1",
+   "fieldname": "hide_onboarding_tours",
+   "fieldtype": "Check",
+   "label": "Hide Onboarding Tours"
+  },
+  {
+   "fieldname": "column_break_visibility",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_keyboard_shortcuts",
+   "fieldtype": "Check",
+   "label": "Hide Keyboard Shortcuts"
+  },
+  {
+   "default": "1",
+   "fieldname": "hide_powered_by",
+   "fieldtype": "Check",
+   "label": "Hide 'Powered by Frappe' Footer"
+  },
+  {
+   "default": "1",
+   "fieldname": "hide_release_notes",
+   "fieldtype": "Check",
+   "label": "Hide Release Notes"
+  },
+  {
+   "fieldname": "section_theme",
+   "fieldtype": "Section Break",
+   "label": "Theme - Colors"
+  },
+  {
+   "default": "1",
+   "fieldname": "theme_enabled",
+   "fieldtype": "Check",
+   "label": "Theme Enabled"
+  },
+  {
+   "fieldname": "primary_color",
+   "fieldtype": "Color",
+   "label": "Primary Color"
+  },
+  {
+   "fieldname": "text_color",
+   "fieldtype": "Color",
+   "label": "Text Color"
+  },
+  {
+   "fieldname": "link_color",
+   "fieldtype": "Color",
+   "label": "Link Color"
+  },
+  {
+   "fieldname": "column_break_theme_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "background_color",
+   "fieldtype": "Color",
+   "label": "Background"
+  },
+  {
+   "fieldname": "surface_color",
+   "fieldtype": "Color",
+   "label": "Surface (cards, modals)"
+  },
+  {
+   "fieldname": "border_color",
+   "fieldtype": "Color",
+   "label": "Border"
+  },
+  {
+   "fieldname": "muted_color",
+   "fieldtype": "Color",
+   "label": "Muted Text"
+  },
+  {
+   "fieldname": "section_theme_chrome",
+   "fieldtype": "Section Break",
+   "label": "Theme - Navbar & Sidebar"
+  },
+  {
+   "fieldname": "navbar_bg",
+   "fieldtype": "Color",
+   "label": "Navbar Background"
+  },
+  {
+   "fieldname": "navbar_text_color",
+   "fieldtype": "Color",
+   "label": "Navbar Text"
+  },
+  {
+   "fieldname": "column_break_theme_chrome",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sidebar_bg",
+   "fieldtype": "Color",
+   "label": "Sidebar Background"
+  },
+  {
+   "fieldname": "sidebar_text_color",
+   "fieldtype": "Color",
+   "label": "Sidebar Text"
+  },
+  {
+   "fieldname": "section_theme_status",
+   "fieldtype": "Section Break",
+   "label": "Theme - Status Colors"
+  },
+  {
+   "fieldname": "success_color",
+   "fieldtype": "Color",
+   "label": "Success"
+  },
+  {
+   "fieldname": "warning_color",
+   "fieldtype": "Color",
+   "label": "Warning"
+  },
+  {
+   "fieldname": "column_break_theme_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "danger_color",
+   "fieldtype": "Color",
+   "label": "Danger / Error"
+  },
+  {
+   "fieldname": "info_color",
+   "fieldtype": "Color",
+   "label": "Info"
+  },
+  {
+   "fieldname": "section_typography",
+   "fieldtype": "Section Break",
+   "label": "Typography"
+  },
+  {
+   "fieldname": "font_family",
+   "fieldtype": "Data",
+   "label": "Body Font Stack",
+   "description": "CSS font-family value, e.g. 'Inter, system-ui, sans-serif'."
+  },
+  {
+   "fieldname": "heading_font_family",
+   "fieldtype": "Data",
+   "label": "Heading Font Stack"
+  },
+  {
+   "fieldname": "monospace_font_family",
+   "fieldtype": "Data",
+   "label": "Monospace Font Stack"
+  },
+  {
+   "fieldname": "column_break_typo",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "base_font_size",
+   "fieldtype": "Data",
+   "label": "Base Font Size",
+   "description": "e.g. 14px, 0.95rem"
+  },
+  {
+   "fieldname": "heading_font_weight",
+   "fieldtype": "Data",
+   "label": "Heading Weight",
+   "description": "e.g. 500, 600, 700"
+  },
+  {
+   "fieldname": "font_import_url",
+   "fieldtype": "Data",
+   "label": "Font Import URL",
+   "description": "Google Fonts URL or any stylesheet that defines @font-face."
+  },
+  {
+   "fieldname": "section_shape",
+   "fieldtype": "Section Break",
+   "label": "Shape & Layout"
+  },
+  {
+   "fieldname": "border_radius",
+   "fieldtype": "Data",
+   "label": "Border Radius",
+   "description": "e.g. 4px, 8px, 999px"
+  },
+  {
+   "fieldname": "card_shadow",
+   "fieldtype": "Data",
+   "label": "Card Shadow",
+   "description": "Full CSS box-shadow value, e.g. '0 1px 3px rgba(0,0,0,0.08)'."
+  },
+  {
+   "fieldname": "column_break_shape",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "navbar_height",
+   "fieldtype": "Data",
+   "label": "Navbar Height",
+   "description": "e.g. 48px, 56px"
+  },
+  {
+   "fieldname": "sidebar_width",
+   "fieldtype": "Data",
+   "label": "Sidebar Width",
+   "description": "e.g. 220px, 260px"
+  },
+  {
+   "fieldname": "section_css_vars",
+   "fieldtype": "Section Break",
+   "label": "Advanced - Extra CSS Variables",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "extra_css_variables",
+   "fieldtype": "Code",
+   "label": "Extra CSS Variables",
+   "options": "CSS",
+   "description": "One declaration per line, e.g. --my-token: 12px; These are appended to :root."
+  },
+  {
+   "fieldname": "section_url_policy",
+   "fieldtype": "Section Break",
+   "label": "URL & Link Policy"
+  },
+  {
+   "default": "1",
+   "fieldname": "url_policy_enabled",
+   "fieldtype": "Check",
+   "label": "Enforce URL Policy",
+   "description": "Block / remove / redirect links matching the patterns below."
+  },
+  {
+   "fieldname": "blocked_url_patterns",
+   "fieldtype": "Table",
+   "label": "Blocked URL Patterns",
+   "options": "Blocked URL Pattern"
+  },
+  {
+   "fieldname": "section_text_policy",
+   "fieldtype": "Section Break",
+   "label": "Global Text Replacements"
+  },
+  {
+   "default": "1",
+   "fieldname": "text_replacement_enabled",
+   "fieldtype": "Check",
+   "label": "Enable Text Replacement"
+  },
+  {
+   "default": "1",
+   "fieldname": "scan_attributes",
+   "fieldtype": "Check",
+   "label": "Scan Attributes (title, alt, placeholder, aria-label)"
+  },
+  {
+   "fieldname": "column_break_text",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "scan_text_nodes",
+   "fieldtype": "Check",
+   "label": "Scan Text Nodes"
+  },
+  {
+   "default": "1",
+   "fieldname": "scan_titles_and_meta",
+   "fieldtype": "Check",
+   "label": "Scan <title> and <meta>"
+  },
+  {
+   "fieldname": "global_text_replacements",
+   "fieldtype": "Table",
+   "label": "Global Text Replacements",
+   "options": "Branding Text Replacement"
+  },
+  {
+   "fieldname": "section_server_branding",
+   "fieldtype": "Section Break",
+   "label": "Server-Side Branding",
+   "description": "Apply text replacements to outgoing emails, generated PDFs, OTP issuer name, and serve a dynamic PWA manifest."
+  },
+  {
+   "default": "1",
+   "fieldname": "email_branding_enabled",
+   "fieldtype": "Check",
+   "label": "Apply To Outgoing Emails"
+  },
+  {
+   "default": "1",
+   "fieldname": "pdf_branding_enabled",
+   "fieldtype": "Check",
+   "label": "Apply To Generated PDFs"
+  },
+  {
+   "fieldname": "column_break_server",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "sync_otp_issuer",
+   "fieldtype": "Check",
+   "label": "Sync OTP Issuer Name",
+   "description": "Push Brand Name to System Settings.otp_issuer_name so 2FA QR codes show your brand."
+  },
+  {
+   "default": "1",
+   "fieldname": "pwa_manifest_enabled",
+   "fieldtype": "Check",
+   "label": "Serve Dynamic PWA Manifest"
+  },
+  {
+   "fieldname": "section_advanced",
+   "fieldtype": "Section Break",
+   "label": "Advanced",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "extra_app_include_js",
+   "fieldtype": "Small Text",
+   "label": "Extra JS URLs",
+   "description": "One URL per line. Loaded after white_label.bundle.js."
+  },
+  {
+   "fieldname": "extra_app_include_css",
+   "fieldtype": "Small Text",
+   "label": "Extra CSS URLs"
+  },
+  {
+   "fieldname": "column_break_advanced",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "custom_css",
+   "fieldtype": "Code",
+   "label": "Custom CSS",
+   "options": "CSS"
+  },
+  {
+   "default": "0",
+   "fieldname": "debug_logging",
+   "fieldtype": "Check",
+   "label": "Debug Logging (console)"
+  }
+ ],
+ "links": [],
+ "modified": "2026-05-23 00:00:00",
+ "modified_by": "Administrator",
+ "module": "White Label",
+ "name": "White Label Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1
+}

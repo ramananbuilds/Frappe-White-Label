@@ -1,0 +1,18 @@
+include MANIFEST.in
+include requirements.txt
+include *.json
+include *.md
+include *.py
+include *.toml
+include *.txt
+recursive-include white_label *.css
+recursive-include white_label *.csv
+recursive-include white_label *.html
+recursive-include white_label *.ico
+recursive-include white_label *.js
+recursive-include white_label *.json
+recursive-include white_label *.md
+recursive-include white_label *.png
+recursive-include white_label *.py
+recursive-include white_label *.svg
+recursive-include white_label *.txt

@@ -1,0 +1,275 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:app_name",
+ "creation": "2026-05-23 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_identity",
+  "app_name",
+  "original_title",
+  "column_break_id",
+  "is_active",
+  "section_branding",
+  "custom_title",
+  "custom_publisher",
+  "custom_description",
+  "column_break_branding",
+  "custom_logo",
+  "custom_favicon",
+  "custom_home_route",
+  "section_visibility",
+  "hide_about",
+  "hide_help",
+  "hide_setup_wizard",
+  "hide_onboarding_tours",
+  "column_break_visibility",
+  "hide_module_in_apps_screen",
+  "hide_in_navbar",
+  "section_text_replacements",
+  "text_replacements",
+  "section_spa",
+  "is_spa",
+  "spa_route_prefix",
+  "column_break_spa",
+  "spa_inject_bundle",
+  "section_spa_selectors",
+  "spa_hide_about_selectors",
+  "spa_hide_help_selectors",
+  "column_break_spa_sel",
+  "spa_hide_onboarding_selectors",
+  "spa_hide_extra_selectors",
+  "spa_logo_replace_selectors"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_identity",
+   "fieldtype": "Section Break",
+   "label": "App Identity"
+  },
+  {
+   "fieldname": "app_name",
+   "fieldtype": "Data",
+   "label": "App Name (technical)",
+   "reqd": 1,
+   "unique": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Internal app module name (auto-detected from installed apps)."
+  },
+  {
+   "fieldname": "original_title",
+   "fieldtype": "Data",
+   "label": "Original Title",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_id",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "is_active",
+   "fieldtype": "Check",
+   "label": "Apply Branding",
+   "in_list_view": 1,
+   "description": "Master switch for this app's branding overrides."
+  },
+  {
+   "fieldname": "section_branding",
+   "fieldtype": "Section Break",
+   "label": "Branding"
+  },
+  {
+   "fieldname": "custom_title",
+   "fieldtype": "Data",
+   "label": "Custom Title",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "custom_publisher",
+   "fieldtype": "Data",
+   "label": "Custom Publisher"
+  },
+  {
+   "fieldname": "custom_description",
+   "fieldtype": "Small Text",
+   "label": "Custom Description"
+  },
+  {
+   "fieldname": "column_break_branding",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "custom_logo",
+   "fieldtype": "Attach Image",
+   "label": "Custom Logo"
+  },
+  {
+   "fieldname": "custom_favicon",
+   "fieldtype": "Attach Image",
+   "label": "Custom Favicon"
+  },
+  {
+   "fieldname": "custom_home_route",
+   "fieldtype": "Data",
+   "label": "Custom Home Route"
+  },
+  {
+   "fieldname": "section_visibility",
+   "fieldtype": "Section Break",
+   "label": "Visibility Controls"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_about",
+   "fieldtype": "Check",
+   "label": "Hide About"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_help",
+   "fieldtype": "Check",
+   "label": "Hide Help Menu"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_setup_wizard",
+   "fieldtype": "Check",
+   "label": "Hide Setup Wizard"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_onboarding_tours",
+   "fieldtype": "Check",
+   "label": "Hide Onboarding Tours"
+  },
+  {
+   "fieldname": "column_break_visibility",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_module_in_apps_screen",
+   "fieldtype": "Check",
+   "label": "Hide From Apps Screen"
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_in_navbar",
+   "fieldtype": "Check",
+   "label": "Hide From Navbar Switcher"
+  },
+  {
+   "fieldname": "section_text_replacements",
+   "fieldtype": "Section Break",
+   "label": "App-Specific Text Replacements",
+   "description": "Only apply when the user is inside this app. Global replacements still run on top."
+  },
+  {
+   "fieldname": "text_replacements",
+   "fieldtype": "Table",
+   "label": "Text Replacements",
+   "options": "Branding Text Replacement"
+  },
+  {
+   "fieldname": "section_spa",
+   "fieldtype": "Section Break",
+   "label": "SPA (Single-Page App) Settings",
+   "description": "For Frappe apps that ship a standalone Vue/SvelteKit frontend (CRM, Helpdesk, Drive, Gameplan, Insights, Builder, Mail, Meet, LMS, etc.). These bypass app_include_js so we inject our bundle via response middleware."
+  },
+  {
+   "default": "0",
+   "fieldname": "is_spa",
+   "fieldtype": "Check",
+   "label": "This App Is a SPA"
+  },
+  {
+   "fieldname": "spa_route_prefix",
+   "fieldtype": "Data",
+   "label": "SPA Route Prefix",
+   "depends_on": "is_spa",
+   "description": "URL path the SPA mounts at, e.g. /crm, /helpdesk, /g, /drive."
+  },
+  {
+   "fieldname": "column_break_spa",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "spa_inject_bundle",
+   "fieldtype": "Check",
+   "label": "Inject White Label Bundle",
+   "depends_on": "is_spa",
+   "description": "When on, the white-label JS bundle is injected into every HTML response served from the SPA route prefix."
+  },
+  {
+   "fieldname": "section_spa_selectors",
+   "fieldtype": "Section Break",
+   "label": "SPA Selectors",
+   "depends_on": "is_spa",
+   "description": "CSS selectors (one per line) the SPA bundle uses to hide / replace UI inside the SPA after it mounts."
+  },
+  {
+   "fieldname": "spa_hide_about_selectors",
+   "fieldtype": "Small Text",
+   "label": "About - Selectors to Hide",
+   "depends_on": "is_spa"
+  },
+  {
+   "fieldname": "spa_hide_help_selectors",
+   "fieldtype": "Small Text",
+   "label": "Help - Selectors to Hide",
+   "depends_on": "is_spa"
+  },
+  {
+   "fieldname": "column_break_spa_sel",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "spa_hide_onboarding_selectors",
+   "fieldtype": "Small Text",
+   "label": "Onboarding / Tours - Selectors to Hide",
+   "depends_on": "is_spa"
+  },
+  {
+   "fieldname": "spa_hide_extra_selectors",
+   "fieldtype": "Small Text",
+   "label": "Extra Selectors to Hide",
+   "depends_on": "is_spa",
+   "description": "Anything else (footer links, 'Powered by' badges, etc.)."
+  },
+  {
+   "fieldname": "spa_logo_replace_selectors",
+   "fieldtype": "Small Text",
+   "label": "Logo - Selectors to Replace",
+   "depends_on": "is_spa",
+   "description": "Selectors of <img> elements whose src should be replaced with the configured custom logo."
+  }
+ ],
+ "links": [],
+ "modified": "2026-05-23 00:00:00",
+ "modified_by": "Administrator",
+ "module": "White Label",
+ "name": "App Branding Config",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "track_changes": 1
+}

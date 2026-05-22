@@ -1,0 +1,14 @@
+/* White Label - base styles. Per-instance overrides go in
+   White Label Settings > Custom CSS (injected at runtime). */
+
+.wl-stripped {
+	color: inherit;
+	text-decoration: none;
+}
+
+/* Default-hide common Frappe-branded surfaces. Visibility is also enforced
+   from JS, but the CSS is loaded earlier so there's no flash. */
+[data-original-title="Frappe Support"],
+.dropdown-item[onclick*="frappe.io/support"] {
+	display: none !important;
+}
