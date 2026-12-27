@@ -125,11 +125,29 @@ function swapLogos(config) {
 			"img.app-logo",
 			"img[src*='/erpnext/images/']",
 			"img[src*='/frappe/images/']",
+			"#brand-logo",
+			"img#brand-logo",
 		];
 		document.querySelectorAll(selectors.join(",")).forEach((el) => {
 			if (!logo) return;
 			if (el.tagName === "IMG") el.setAttribute("src", logo);
 			else el.style.backgroundImage = `url('${logo}')`;
+			el.style.setProperty("display", "block", "important");
+			el.style.setProperty("visibility", "visible", "important");
+		});
+
+		// Fill empty .header-logo divs with the logo img
+		document.querySelectorAll(".header-logo").forEach((el) => {
+			if (!logo) return;
+			if (el.children.length === 0 && !el.querySelector("img")) {
+				const img = document.createElement("img");
+				img.setAttribute("src", logo);
+				img.setAttribute("alt", "Logo");
+				img.style.display = "block";
+				img.style.width = "100%";
+				img.style.height = "100%";
+				el.appendChild(img);
+			}
 		});
 
 		// Per-app logos on apps screen
