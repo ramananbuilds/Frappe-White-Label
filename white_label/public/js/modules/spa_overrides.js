@@ -61,29 +61,34 @@ export function replaceSpaLogos(selectors, logoUrl) {
 		: String(selectors).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 	if (!list.length) return;
 	const apply = () => {
-		list.forEach((sel) => {
-			try {
-				document.querySelectorAll(sel).forEach((el) => {
-					if (el.tagName !== "SVG") return;
-					const img = document.createElement("img");
-					img.src = logoUrl;
-					img.alt = el.getAttribute("aria-label") || el.getAttribute("title") || "logo";
-					img.style.display = "inline-block";
-					const width = el.getAttribute("width") || el.clientWidth;
-					const height = el.getAttribute("height") || el.clientHeight;
-					if (width) img.setAttribute("width", width);
-					if (height) img.setAttribute("height", height);
-					try {
-						el.parentNode.replaceChild(img, el);
-					} catch (e) {
-						// ignore
-					}
-				});
-			} catch (e) {
-				// ignore bad selector
-			}
-		});
-	};
+			list.forEach((sel) => {
+				try {
+					document.querySelectorAll(sel).forEach((el) => {
+						if (el.tagName === "IMG") {
+							if (el.getAttribute("src") !== logoUrl) el.setAttribute("src", logoUrl);
+						} else if (el.tagName === "SVG") {
+							const img = document.createElement("img");
+							img.src = logoUrl;
+							img.alt = el.getAttribute("aria-label") || el.getAttribute("title") || "logo";
+							img.style.display = "inline-block";
+							const width = el.getAttribute("width") || el.clientWidth;
+							const height = el.getAttribute("height") || el.clientHeight;
+							if (width) img.setAttribute("width", width);
+							if (height) img.setAttribute("height", height);
+							try {
+								el.parentNode.replaceChild(img, el);
+							} catch (e) {
+								// ignore
+							}
+						} else {
+							el.style.backgroundImage = `url('${logoUrl}')`;
+						}
+					});
+				} catch (e) {
+					// ignore bad selector
+				}
+			});
+		};
 	apply();
 	const obs = new MutationObserver(() => apply());
 	obs.observe(document.body, { subtree: true, childList: true });
