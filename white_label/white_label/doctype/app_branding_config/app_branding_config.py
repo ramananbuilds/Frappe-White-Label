@@ -12,6 +12,15 @@ class AppBrandingConfig(Document):
 
 	def on_update(self):
 		frappe.cache().delete_key("white_label:bootinfo")
+		try:
+			from white_label.utils.image_optimize import get_optimized_asset_url
+
+			if self.custom_logo:
+				get_optimized_asset_url(self.custom_logo, kind="icon", generate=True)
+			if self.custom_favicon:
+				get_optimized_asset_url(self.custom_favicon, kind="favicon", generate=True)
+		except Exception:
+			pass
 
 	def on_trash(self):
 		frappe.cache().delete_key("white_label:bootinfo")

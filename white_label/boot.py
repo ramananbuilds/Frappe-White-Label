@@ -12,6 +12,7 @@ from white_label.utils.assets import (
 	normalize_logo_url,
 	safe_public_asset_url,
 )
+from white_label.utils.image_optimize import get_optimized_asset_url
 
 CACHE_KEY = "white_label:bootinfo"
 CACHE_TTL = 300
@@ -56,6 +57,23 @@ def _row_to_dict(row):
 	return row
 
 
+def _safe_str(value) -> str:
+	if value is None:
+		return ""
+	if isinstance(value, (list, tuple)):
+		return str(value[0]).strip() if value and value[0] is not None else ""
+	if isinstance(value, dict):
+		return ""
+	return str(value).strip()
+
+
+def _safe_log_error(title: str) -> None:
+	try:
+		frappe.log_error(title=title)
+	except Exception:
+		pass
+
+
 def extend_bootinfo(bootinfo) -> None:
 	# Always expose a white_label payload on boot so client-side JS can read
 	# frappe.boot.white_label synchronously instead of waiting on an async fetch.
@@ -67,18 +85,15 @@ def extend_bootinfo(bootinfo) -> None:
 		if payload.get("enabled"):
 			_mutate_bootinfo(bootinfo, payload)
 	except Exception:
-		try:
-			frappe.log_error(title="white_label.boot.extend_bootinfo failed")
-		except Exception:
-			pass
+		_safe_log_error("white_label.boot.extend_bootinfo failed")
 		_set_field(bootinfo, "white_label", {"enabled": False})
 
 
 def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: bool = False) -> list:
 	"""Filter upstream support/marketing/hidden items without mutating DB rows.
 
-	Accepts either dicts or Frappe Document child rows (e.g. NavbarItem) and
-	always returns plain dicts so bootinfo stays JSON-serializable and safe.
+	Accepts dicts or Frappe Document child rows (NavbarItem) and always returns
+	plain dicts so bootinfo stays JSON-serializable and safe.
 	"""
 	visibility = payload.get("visibility") or {}
 	approved_support_url = payload.get("support_url")
@@ -102,43 +117,44 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 	has_approved_support = False
 
 	for raw_row in items or []:
-		row = _row_to_dict(raw_row)
-		if not isinstance(row, dict):
-			filtered.append(raw_row)
-			continue
-
-		if row.get("hidden"):
-			continue
-
-		label = str(row.get("item_label") or "").strip().lower()
-		action = str(row.get("action") or "").strip().lower()
-		route = str(row.get("route") or "").strip()
-
-		# Always remove upstream support entries (even if renamed).
-		if is_upstream_support_item(row):
-			continue
-
-		# Optionally remove upstream docs/marketing/forum rows when URL policy is on.
-		if url_policy_enabled and row.get("is_standard") and is_upstream_docs_or_marketing_item(row):
-			continue
-
-		# Visibility flags.
-		if visibility.get("hide_about_dialog") and ("show_about" in action or label == "about"):
-			continue
-		if visibility.get("hide_keyboard_shortcuts") and "show_shortcuts" in action:
-			continue
-		if visibility.get("hide_release_notes") and ("release notes" in label or "change_log" in action):
-			continue
-
-		if approved_support_url and (
-			route == approved_support_url
-			or (support_label and label == support_label.strip().lower())
-		):
-			if has_approved_support:
+		try:
+			row = _row_to_dict(raw_row)
+			if not isinstance(row, dict):
+				filtered.append(raw_row)
 				continue
-			has_approved_support = True
 
-		filtered.append(row)
+			if row.get("hidden"):
+				continue
+
+			label = _safe_str(row.get("item_label")).lower()
+			action = _safe_str(row.get("action")).lower()
+			route = _safe_str(row.get("route"))
+
+			if is_upstream_support_item(row):
+				continue
+
+			if url_policy_enabled and row.get("is_standard") and is_upstream_docs_or_marketing_item(row):
+				continue
+
+			if visibility.get("hide_about_dialog") and ("show_about" in action or label == "about"):
+				continue
+			if visibility.get("hide_keyboard_shortcuts") and "show_shortcuts" in action:
+				continue
+			if visibility.get("hide_release_notes") and ("release notes" in label or "change_log" in action):
+				continue
+
+			if approved_support_url and (
+				route == approved_support_url
+				or (support_label and label == support_label.strip().lower())
+			):
+				if has_approved_support:
+					continue
+				has_approved_support = True
+
+			filtered.append(row)
+		except Exception:
+			_safe_log_error("white_label.boot.filter_navbar_dropdown row skipped")
+			continue
 
 	if is_help_menu and approved_support_url and support_label and not has_approved_support:
 		filtered.append({
@@ -154,43 +170,66 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 
 
 def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None) -> dict | None:
+	"""Mutate a single app_data entry safely; never let malformed metadata raise."""
 	meta = dict(meta)
-	app_name = meta.get("app_name") or meta.get("name")
-	cfg = apps_payload.get(app_name) if app_name else None
+	app_name = _safe_str(meta.get("app_name") or meta.get("name"))
+	cfg = apps_payload.get(app_name) if app_name and isinstance(apps_payload, dict) else None
 	raw_logo = normalize_logo_url(meta.get("app_logo_url") or meta.get("logo"))
 
-	if cfg and cfg.get("is_active"):
+	if isinstance(cfg, dict) and cfg.get("is_active"):
 		if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
 			return None
 		if cfg.get("custom_title"):
-			meta["app_title"] = cfg["custom_title"]
+			meta["app_title"] = _safe_str(cfg["custom_title"]) or meta.get("app_title")
 		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
 		if custom_logo:
 			meta["app_logo_url"] = custom_logo
 		elif global_logo:
 			meta["app_logo_url"] = global_logo
 		if cfg.get("custom_home_route"):
-			meta["app_home"] = cfg["custom_home_route"]
+			meta["app_home"] = _safe_str(cfg["custom_home_route"]) or meta.get("app_home")
 		if cfg.get("custom_publisher"):
-			meta["app_publisher"] = cfg["custom_publisher"]
+			meta["app_publisher"] = _safe_str(cfg["custom_publisher"]) or meta.get("app_publisher")
 		if cfg.get("custom_description"):
-			meta["app_description"] = cfg["custom_description"]
+			meta["app_description"] = _safe_str(cfg["custom_description"]) or meta.get("app_description")
 	elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
 		meta["app_logo_url"] = global_logo
-	elif isinstance(meta.get("app_logo_url"), (list, tuple)):
-		# Normalize list hook values (e.g. white_label itself) so JS always sees str or None.
+	elif not isinstance(meta.get("app_logo_url"), (str, type(None))):
+		# Normalize list/tuple/dict/int hook values so JS always sees str or None.
 		meta["app_logo_url"] = raw_logo or None
 	return meta
 
 
+def _mutate_apps_data_entry(item: dict, apps_payload: dict, global_logo: str | None) -> dict | None:
+	item = dict(item)
+	name = _safe_str(item.get("name") or item.get("app_name"))
+	cfg = apps_payload.get(name) if name and isinstance(apps_payload, dict) else None
+	raw_logo = normalize_logo_url(item.get("logo") or item.get("app_logo_url"))
+	if isinstance(cfg, dict) and cfg.get("is_active"):
+		if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
+			return None
+		if cfg.get("custom_title"):
+			item["title"] = _safe_str(cfg["custom_title"]) or item.get("title")
+		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
+		item["logo"] = custom_logo or global_logo or raw_logo or None
+		if cfg.get("custom_home_route"):
+			item["route"] = _safe_str(cfg["custom_home_route"]) or item.get("route")
+	elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
+		item["logo"] = global_logo
+	elif not isinstance(item.get("logo"), (str, type(None))):
+		item["logo"] = raw_logo or None
+	return item
+
+
 def _mutate_bootinfo(bootinfo, payload: dict) -> None:
-	# Rewrite keys the Desk reads on first paint so we don't flash vendor branding.
-	apps_payload = payload.get("apps") or {}
-	brand_name = payload.get("brand_name")
-	assets = payload.get("assets") or {}
+	# Each subsystem is isolated so a single broken app or field can NEVER
+	# disable white_label across the rest of Desk.
+	apps_payload = payload.get("apps") if isinstance(payload.get("apps"), dict) else {}
+	brand_name = _safe_str(payload.get("brand_name")) or None
+	assets = payload.get("assets") if isinstance(payload.get("assets"), dict) else {}
 	global_logo = safe_public_asset_url(assets.get("logo"))
 	splash_image = safe_public_asset_url(assets.get("splash")) or global_logo
-	visibility = payload.get("visibility") or {}
+	visibility = payload.get("visibility") if isinstance(payload.get("visibility"), dict) else {}
 
 	# 1. Per-app titles / logos on the apps switcher & dock (boot.app_data)
 	app_data = _get_field(bootinfo, "app_data")
@@ -200,9 +239,13 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 			if not isinstance(meta, dict):
 				filtered.append(meta)
 				continue
-			updated = _mutate_app_entry(meta, apps_payload, global_logo)
-			if updated is not None:
-				filtered.append(updated)
+			try:
+				updated = _mutate_app_entry(meta, apps_payload, global_logo)
+				if updated is not None:
+					filtered.append(updated)
+			except Exception:
+				_safe_log_error(f"white_label.boot: failed to mutate app_data entry {meta.get('app_name')!r}")
+				filtered.append(meta)
 		_set_field(bootinfo, "app_data", filtered)
 
 	# 1b. Also rewrite boot.apps_data["apps"] if populated in Frappe v16
@@ -213,22 +256,13 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 			if not isinstance(item, dict):
 				new_apps.append(item)
 				continue
-			item = dict(item)
-			name = item.get("name") or item.get("app_name")
-			cfg = apps_payload.get(name) if name else None
-			raw_logo = normalize_logo_url(item.get("logo") or item.get("app_logo_url"))
-			if cfg and cfg.get("is_active"):
-				if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
-					continue
-				if cfg.get("custom_title"):
-					item["title"] = cfg["custom_title"]
-				custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-				item["logo"] = custom_logo or global_logo or raw_logo
-				if cfg.get("custom_home_route"):
-					item["route"] = cfg["custom_home_route"]
-			elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
-				item["logo"] = global_logo
-			new_apps.append(item)
+			try:
+				updated = _mutate_apps_data_entry(item, apps_payload, global_logo)
+				if updated is not None:
+					new_apps.append(updated)
+			except Exception:
+				_safe_log_error(f"white_label.boot: failed to mutate apps_data entry {item.get('name')!r}")
+				new_apps.append(item)
 		apps_data = dict(apps_data)
 		apps_data["apps"] = new_apps
 		_set_field(bootinfo, "apps_data", apps_data)
@@ -241,30 +275,30 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 
 	# 3. Navbar settings: supports BOTH NavbarSettings Document (real Frappe v16)
 	#    AND plain dict (unit tests / serialized payloads).
-	nav = _get_field(bootinfo, "navbar_settings")
-	if nav is not None:
-		if isinstance(nav, dict):
-			nav_dict = dict(nav)
-		elif hasattr(nav, "as_dict"):
-			try:
+	try:
+		nav = _get_field(bootinfo, "navbar_settings")
+		if nav is not None:
+			if isinstance(nav, dict):
+				nav_dict = dict(nav)
+			elif hasattr(nav, "as_dict"):
 				nav_dict = nav.as_dict()
-			except Exception:
+			else:
 				nav_dict = None
-		else:
-			nav_dict = None
 
-		if isinstance(nav_dict, dict):
-			if global_logo:
-				nav_dict["app_logo"] = global_logo
-			if isinstance(nav_dict.get("help_dropdown"), list):
-				nav_dict["help_dropdown"] = filter_navbar_dropdown(
-					nav_dict["help_dropdown"], payload, is_help_menu=True
-				)
-			if isinstance(nav_dict.get("settings_dropdown"), list):
-				nav_dict["settings_dropdown"] = filter_navbar_dropdown(
-					nav_dict["settings_dropdown"], payload, is_help_menu=False
-				)
-			_set_field(bootinfo, "navbar_settings", nav_dict)
+			if isinstance(nav_dict, dict):
+				if global_logo:
+					nav_dict["app_logo"] = global_logo
+				if isinstance(nav_dict.get("help_dropdown"), list):
+					nav_dict["help_dropdown"] = filter_navbar_dropdown(
+						nav_dict["help_dropdown"], payload, is_help_menu=True
+					)
+				if isinstance(nav_dict.get("settings_dropdown"), list):
+					nav_dict["settings_dropdown"] = filter_navbar_dropdown(
+						nav_dict["settings_dropdown"], payload, is_help_menu=False
+					)
+				_set_field(bootinfo, "navbar_settings", nav_dict)
+	except Exception:
+		_safe_log_error("white_label.boot: navbar_settings mutation failed")
 
 	# 4. App name (Desk / OTP / window title)
 	if brand_name:
@@ -307,10 +341,7 @@ def update_website_context(context) -> None:
 		if login_bg:
 			context["login_background"] = login_bg
 	except Exception:
-		try:
-			frappe.log_error(title="white_label.boot.update_website_context failed")
-		except Exception:
-			pass
+		_safe_log_error("white_label.boot.update_website_context failed")
 
 
 def _get_bootinfo_payload() -> dict:
@@ -323,6 +354,29 @@ def _get_bootinfo_payload() -> dict:
 	return payload
 
 
+def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
+	"""Swap raster asset URLs to cached sized derivatives when present (originals untouched)."""
+	assets = global_payload.get("assets")
+	if isinstance(assets, dict):
+		global_payload["original_assets"] = dict(assets)
+		if assets.get("logo"):
+			assets["logo"] = get_optimized_asset_url(assets["logo"], kind="icon")
+		if assets.get("favicon"):
+			assets["favicon"] = get_optimized_asset_url(assets["favicon"], kind="favicon")
+		if assets.get("splash"):
+			assets["splash"] = get_optimized_asset_url(assets["splash"], kind="splash")
+
+	for app_name, cfg in apps_payload.items():
+		if not isinstance(cfg, dict):
+			continue
+		if cfg.get("custom_logo"):
+			cfg["original_custom_logo"] = cfg["custom_logo"]
+			cfg["custom_logo"] = get_optimized_asset_url(cfg["custom_logo"], kind="icon")
+		if cfg.get("custom_favicon"):
+			cfg["original_custom_favicon"] = cfg["custom_favicon"]
+			cfg["custom_favicon"] = get_optimized_asset_url(cfg["custom_favicon"], kind="favicon")
+
+
 def _build_payload() -> dict:
 	try:
 		settings = frappe.get_cached_doc("White Label Settings")
@@ -332,21 +386,27 @@ def _build_payload() -> dict:
 
 	installed = set(frappe.get_installed_apps())
 	apps_payload: dict[str, dict] = {}
-	configs = frappe.get_all(
-		"App Branding Config",
-		filters={"app_name": ["in", list(installed)]},
-		pluck="name",
-	)
+	try:
+		configs = frappe.get_all(
+			"App Branding Config",
+			filters={"app_name": ["in", list(installed)]},
+			pluck="name",
+		)
+	except Exception:
+		configs = []
+
 	for name in configs:
 		try:
 			doc = frappe.get_cached_doc("App Branding Config", name)
 			if doc.is_active:
 				apps_payload[doc.app_name] = doc.as_payload()
 		except Exception:
-			try:
-				frappe.log_error(title=f"white_label: failed to load App Branding Config {name}")
-			except Exception:
-				pass
+			_safe_log_error(f"white_label: failed to load App Branding Config {name}")
+
+	try:
+		_apply_asset_derivatives(global_payload, apps_payload)
+	except Exception:
+		_safe_log_error("white_label: derivative resolution failed")
 
 	global_payload["apps"] = apps_payload
 	global_payload["installed_apps"] = sorted(installed)

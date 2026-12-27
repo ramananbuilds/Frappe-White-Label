@@ -16,3 +16,14 @@ def get_config() -> dict:
 def clear() -> None:
 	frappe.only_for("System Manager")
 	clear_cache()
+
+
+@frappe.whitelist(methods=["POST"])
+def refresh_asset_derivatives() -> dict:
+	"""Generate optimized PNG derivatives for uploaded logos without modifying originals."""
+	frappe.only_for("System Manager")
+	from white_label.utils.image_optimize import generate_all_derivatives
+
+	generated = generate_all_derivatives()
+	clear_cache()
+	return {"generated": generated}

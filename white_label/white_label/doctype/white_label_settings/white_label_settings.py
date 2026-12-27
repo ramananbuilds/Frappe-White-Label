@@ -14,9 +14,25 @@ CACHE_KEY = "white_label:bootinfo"
 class WhiteLabelSettings(Document):
 	def on_update(self):
 		frappe.cache().delete_key(CACHE_KEY)
+		self._generate_derivatives()
 		self._sync_otp_issuer()
 		self._sync_navbar_app_logo()
 		self._invalidate_text_rules()
+
+	def _generate_derivatives(self) -> None:
+		try:
+			from white_label.utils.image_optimize import get_optimized_asset_url
+
+			for field, kind in (
+				("global_logo", "icon"),
+				("global_favicon", "favicon"),
+				("splash_image", "splash"),
+			):
+				val = getattr(self, field, None)
+				if val:
+					get_optimized_asset_url(val, kind=kind, generate=True)
+		except Exception:
+			pass
 
 	def _sync_navbar_app_logo(self) -> None:
 		"""Keep Navbar Settings.app_logo in sync when empty or matching prior global logo.

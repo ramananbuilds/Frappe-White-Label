@@ -538,6 +538,53 @@ class TestAppsEmailManifestAndTextReplacer(unittest.TestCase):
 		self.assertEqual(brand_sync.NATIVE_BRAND_TARGETS["crm"]["doctype"], "FCRM Settings")
 		self.assertEqual(brand_sync.NATIVE_BRAND_TARGETS["helpdesk"]["doctype"], "HD Settings")
 
+	def test_per_app_fault_isolation_with_malformed_metadata(self):
+		"""Missing, null, int, dict, list, and malformed app metadata MUST NEVER disable white_label."""
+		bootinfo = types.SimpleNamespace(
+			app_data=[
+				{"app_name": "erpnext", "app_title": "ERPNext", "app_logo_url": "/assets/erpnext/images/erpnext-logo.svg"},
+				{"app_name": "null_app", "app_title": None, "app_logo_url": None},
+				{"app_name": "list_app", "app_title": ["List Title"], "app_logo_url": ["/assets/x/logo.svg"]},
+				{"app_name": "int_app", "app_title": 123, "app_logo_url": 456},
+				{"app_name": "dict_app", "app_title": {"nested": "bad"}, "app_logo_url": {"bad": True}},
+				{"app_name": "", "app_logo_url": ""},
+				"not-even-a-dict",
+				None,
+			],
+			apps_data={
+				"apps": [
+					{"name": "hrms", "title": "Frappe HR", "logo": "/assets/hrms/images/frappe-hr-logo.svg"},
+					{"name": "bad_int", "logo": 999},
+					{"name": "bad_list", "logo": ["/assets/frappe/images/frappe-framework-logo.svg"]},
+					{"name": "bad_none", "logo": None},
+					"broken-row",
+				]
+			},
+			navbar_settings={"app_logo": None, "help_dropdown": [{"item_label": "Frappe Support", "route": "https://frappe.io/support"}, "bad-row"]},
+		)
+		with patch.object(boot, "_get_bootinfo_payload", return_value=_sample_payload()):
+			boot.extend_bootinfo(bootinfo)
+		self.assertTrue(bootinfo.white_label["enabled"])
+		self.assertEqual(bootinfo.app_data[0]["app_logo_url"], "/files/erp-icon.png")
+		self.assertEqual(bootinfo.app_data[1]["app_logo_url"], None)
+		self.assertEqual(bootinfo.app_data[2]["app_logo_url"], "/assets/x/logo.svg")
+		self.assertEqual(bootinfo.app_data[3]["app_logo_url"], None)
+		self.assertEqual(bootinfo.app_data[4]["app_logo_url"], None)
+		self.assertEqual(bootinfo.apps_data["apps"][0]["logo"], "/files/hr-icon.png")
+		self.assertEqual(bootinfo.apps_data["apps"][2]["logo"], "/files/bizsmith-logo.svg")
+		self.assertEqual(bootinfo.navbar_settings["app_logo"], "/files/bizsmith-logo.svg")
+
+	def test_image_optimize_preserves_original_and_handles_svg_and_private(self):
+		from white_label.utils import image_optimize
+
+		# SVGs, external URLs, and private files must pass through safely without mutation.
+		self.assertEqual(image_optimize.get_optimized_asset_url("/files/logo.svg", kind="icon"), "/files/logo.svg")
+		self.assertIsNone(image_optimize.get_optimized_asset_url("/private/files/secret.png", kind="icon"))
+		self.assertEqual(
+			image_optimize.get_optimized_asset_url("https://cdn.example.com/logo.png", kind="icon"),
+			"https://cdn.example.com/logo.png",
+		)
+
 
 if __name__ == "__main__":
 	unittest.main()

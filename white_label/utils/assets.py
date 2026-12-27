@@ -230,12 +230,15 @@ def is_upstream_docs_or_marketing_item(item: dict | None) -> bool:
 
 
 def normalize_logo_url(value) -> str:
-	"""Safely normalize an app_logo_url that may be str, list, tuple, or None."""
+	"""Safely normalize an app_logo_url that may be str, list, tuple, dict, int, or None."""
 	if not value:
 		return ""
 	if isinstance(value, (list, tuple)):
-		return str(value[0] or "").strip() if value else ""
-	return str(value).strip()
+		first = value[0] if value else None
+		return first.strip() if isinstance(first, str) else ""
+	if isinstance(value, str):
+		return value.strip()
+	return ""
 
 
 def sanitize_css_block(css: str | None) -> str:
