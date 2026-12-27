@@ -248,7 +248,10 @@ function hideOnboardingTours(config) {
 	} catch (e) {
 		// ignore
 	}
-	ensureStyleTag("tour", ".onboarding-step,.onboarding-tour,.driver-popover,.tour-step{display:none !important;}");
+	ensureStyleTag(
+		"tour",
+		".onboarding-step,.onboarding-tour,.onboarding-widget-box,.widget.onboarding-widget-box,.module-onboarding,.driver-popover,.tour-step{display:none !important;}"
+	);
 }
 
 function hideSetupWizard(config) {
@@ -314,12 +317,17 @@ function applyLogos(config) {
 		});
 	}
 
-	// 1. Desk navbar / header / splash logos (never hide them!).
+	// 1. Desk navbar / header / desktop brand / splash logos (never hide them!).
 	const headerSelectors = [
 		".navbar-brand img",
+		".desktop-header img",
+		".desktop-brand-logo img",
+		".app-brand img",
 		"img.app-logo",
 		"img#brand-logo",
 		".splash img",
+		".app-dock img",
+		".icon-link img",
 	];
 	document.querySelectorAll(headerSelectors.join(",")).forEach((img) => {
 		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
@@ -439,6 +447,9 @@ export function installUiOverrides(config) {
 	if (!routerBound && typeof frappe !== "undefined" && frappe.router && frappe.router.on) {
 		frappe.router.on("change", () => {
 			if (!latestConfig || !latestConfig.enabled) return;
+			patchFrappeDropdown();
+			patchDesktopAvatar();
+			overrideAboutDialog(latestConfig);
 			applyLogos(latestConfig);
 			scrubRenderedMenus(document.body, latestConfig);
 		});

@@ -9,11 +9,20 @@ from white_label.utils.assets import (
 	get_image_mime_type,
 	is_upstream_docs_or_marketing_item,
 	is_upstream_support_item,
+	normalize_logo_url,
 	safe_public_asset_url,
 )
 
 CACHE_KEY = "white_label:bootinfo"
 CACHE_TTL = 300
+
+_UPSTREAM_LOGO_PREFIXES = (
+	"/assets/frappe/",
+	"/assets/erpnext/",
+	"/assets/hrms/",
+	"/assets/crm/images/logo",
+	"/assets/helpdesk/desk/",
+)
 
 
 def _get_field(obj, key: str, default=None):
@@ -36,6 +45,17 @@ def _set_field(obj, key: str, value) -> None:
 		obj[key] = value
 
 
+def _row_to_dict(row):
+	if isinstance(row, dict):
+		return dict(row)
+	if hasattr(row, "as_dict"):
+		try:
+			return row.as_dict()
+		except Exception:
+			pass
+	return row
+
+
 def extend_bootinfo(bootinfo) -> None:
 	# Always expose a white_label payload on boot so client-side JS can read
 	# frappe.boot.white_label synchronously instead of waiting on an async fetch.
@@ -47,21 +67,18 @@ def extend_bootinfo(bootinfo) -> None:
 		if payload.get("enabled"):
 			_mutate_bootinfo(bootinfo, payload)
 	except Exception:
-		frappe.log_error(title="white_label.boot.extend_bootinfo failed")
+		try:
+			frappe.log_error(title="white_label.boot.extend_bootinfo failed")
+		except Exception:
+			pass
 		_set_field(bootinfo, "white_label", {"enabled": False})
 
 
 def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: bool = False) -> list:
 	"""Filter upstream support/marketing/hidden items without mutating DB rows.
 
-	- Always drops Frappe Support / upstream support destinations.
-	- Drops About when hide_about_dialog is enabled.
-	- Drops keyboard shortcuts when hide_keyboard_shortcuts is enabled.
-	- Drops release notes when hide_release_notes is enabled.
-	- Drops help menu entries when hide_help_menu is enabled (except an
-	  explicitly approved BizSmith/brand support link when configured).
-	- Appends at most one branded support link when approved support_url is set.
-	- Preserves custom client entries that do not target upstream vendor sites.
+	Accepts either dicts or Frappe Document child rows (e.g. NavbarItem) and
+	always returns plain dicts so bootinfo stays JSON-serializable and safe.
 	"""
 	visibility = payload.get("visibility") or {}
 	approved_support_url = payload.get("support_url")
@@ -84,9 +101,10 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 	filtered: list = []
 	has_approved_support = False
 
-	for row in items or []:
+	for raw_row in items or []:
+		row = _row_to_dict(raw_row)
 		if not isinstance(row, dict):
-			filtered.append(row)
+			filtered.append(raw_row)
 			continue
 
 		if row.get("hidden"):
@@ -104,7 +122,7 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 		if url_policy_enabled and row.get("is_standard") and is_upstream_docs_or_marketing_item(row):
 			continue
 
-		# Visibility switches.
+		# Visibility flags.
 		if visibility.get("hide_about_dialog") and ("show_about" in action or label == "about"):
 			continue
 		if visibility.get("hide_keyboard_shortcuts") and "show_shortcuts" in action:
@@ -135,6 +153,36 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 	return filtered
 
 
+def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None) -> dict | None:
+	meta = dict(meta)
+	app_name = meta.get("app_name") or meta.get("name")
+	cfg = apps_payload.get(app_name) if app_name else None
+	raw_logo = normalize_logo_url(meta.get("app_logo_url") or meta.get("logo"))
+
+	if cfg and cfg.get("is_active"):
+		if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
+			return None
+		if cfg.get("custom_title"):
+			meta["app_title"] = cfg["custom_title"]
+		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
+		if custom_logo:
+			meta["app_logo_url"] = custom_logo
+		elif global_logo:
+			meta["app_logo_url"] = global_logo
+		if cfg.get("custom_home_route"):
+			meta["app_home"] = cfg["custom_home_route"]
+		if cfg.get("custom_publisher"):
+			meta["app_publisher"] = cfg["custom_publisher"]
+		if cfg.get("custom_description"):
+			meta["app_description"] = cfg["custom_description"]
+	elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
+		meta["app_logo_url"] = global_logo
+	elif isinstance(meta.get("app_logo_url"), (list, tuple)):
+		# Normalize list hook values (e.g. white_label itself) so JS always sees str or None.
+		meta["app_logo_url"] = raw_logo or None
+	return meta
+
+
 def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	# Rewrite keys the Desk reads on first paint so we don't flash vendor branding.
 	apps_payload = payload.get("apps") or {}
@@ -144,7 +192,7 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	splash_image = safe_public_asset_url(assets.get("splash")) or global_logo
 	visibility = payload.get("visibility") or {}
 
-	# 1. Per-app titles / logos on the apps switcher (boot.app_data)
+	# 1. Per-app titles / logos on the apps switcher & dock (boot.app_data)
 	app_data = _get_field(bootinfo, "app_data")
 	if isinstance(app_data, list):
 		filtered = []
@@ -152,29 +200,38 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 			if not isinstance(meta, dict):
 				filtered.append(meta)
 				continue
-			meta = dict(meta)
-			app_name = meta.get("app_name") or meta.get("name")
-			cfg = apps_payload.get(app_name)
+			updated = _mutate_app_entry(meta, apps_payload, global_logo)
+			if updated is not None:
+				filtered.append(updated)
+		_set_field(bootinfo, "app_data", filtered)
+
+	# 1b. Also rewrite boot.apps_data["apps"] if populated in Frappe v16
+	apps_data = _get_field(bootinfo, "apps_data")
+	if isinstance(apps_data, dict) and isinstance(apps_data.get("apps"), list):
+		new_apps = []
+		for item in apps_data["apps"]:
+			if not isinstance(item, dict):
+				new_apps.append(item)
+				continue
+			item = dict(item)
+			name = item.get("name") or item.get("app_name")
+			cfg = apps_payload.get(name) if name else None
+			raw_logo = normalize_logo_url(item.get("logo") or item.get("app_logo_url"))
 			if cfg and cfg.get("is_active"):
 				if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
 					continue
 				if cfg.get("custom_title"):
-					meta["app_title"] = cfg["custom_title"]
+					item["title"] = cfg["custom_title"]
 				custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-				if custom_logo:
-					meta["app_logo_url"] = custom_logo
-				elif global_logo:
-					meta["app_logo_url"] = global_logo
+				item["logo"] = custom_logo or global_logo or raw_logo
 				if cfg.get("custom_home_route"):
-					meta["app_home"] = cfg["custom_home_route"]
-				if cfg.get("custom_publisher"):
-					meta["app_publisher"] = cfg["custom_publisher"]
-				if cfg.get("custom_description"):
-					meta["app_description"] = cfg["custom_description"]
-			elif global_logo and meta.get("app_logo_url", "").startswith(("/assets/frappe/", "/assets/erpnext/")):
-				meta["app_logo_url"] = global_logo
-			filtered.append(meta)
-		_set_field(bootinfo, "app_data", filtered)
+					item["route"] = cfg["custom_home_route"]
+			elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
+				item["logo"] = global_logo
+			new_apps.append(item)
+		apps_data = dict(apps_data)
+		apps_data["apps"] = new_apps
+		_set_field(bootinfo, "apps_data", apps_data)
 
 	# 2. Global logo & splash
 	if global_logo:
@@ -182,19 +239,32 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	if splash_image:
 		_set_field(bootinfo, "splash_image", splash_image)
 
-	# 3. Navbar settings: app_logo + filtered dropdown menus (no DB mutation)
+	# 3. Navbar settings: supports BOTH NavbarSettings Document (real Frappe v16)
+	#    AND plain dict (unit tests / serialized payloads).
 	nav = _get_field(bootinfo, "navbar_settings")
-	if isinstance(nav, dict):
-		nav = dict(nav)
-		if global_logo:
-			nav["app_logo"] = global_logo
-		if "help_dropdown" in nav and isinstance(nav["help_dropdown"], list):
-			nav["help_dropdown"] = filter_navbar_dropdown(nav["help_dropdown"], payload, is_help_menu=True)
-		if "settings_dropdown" in nav and isinstance(nav["settings_dropdown"], list):
-			nav["settings_dropdown"] = filter_navbar_dropdown(
-				nav["settings_dropdown"], payload, is_help_menu=False
-			)
-		_set_field(bootinfo, "navbar_settings", nav)
+	if nav is not None:
+		if isinstance(nav, dict):
+			nav_dict = dict(nav)
+		elif hasattr(nav, "as_dict"):
+			try:
+				nav_dict = nav.as_dict()
+			except Exception:
+				nav_dict = None
+		else:
+			nav_dict = None
+
+		if isinstance(nav_dict, dict):
+			if global_logo:
+				nav_dict["app_logo"] = global_logo
+			if isinstance(nav_dict.get("help_dropdown"), list):
+				nav_dict["help_dropdown"] = filter_navbar_dropdown(
+					nav_dict["help_dropdown"], payload, is_help_menu=True
+				)
+			if isinstance(nav_dict.get("settings_dropdown"), list):
+				nav_dict["settings_dropdown"] = filter_navbar_dropdown(
+					nav_dict["settings_dropdown"], payload, is_help_menu=False
+				)
+			_set_field(bootinfo, "navbar_settings", nav_dict)
 
 	# 4. App name (Desk / OTP / window title)
 	if brand_name:
@@ -210,13 +280,7 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 
 
 def update_website_context(context) -> None:
-	"""Populate server-rendered context for login, recovery, portal, and Desk splash.
-
-	In Frappe v16, TemplatePage.post_process_context runs update_website_context
-	AFTER get_website_settings() and login.get_context(), so setting `logo` and
-	`splash_image` here ensures the very first HTML frame renders the configured
-	brand assets without flashing upstream Frappe/ERPNext logos.
-	"""
+	"""Populate server-rendered context for login, recovery, portal, and Desk splash."""
 	try:
 		payload = _get_bootinfo_payload()
 		context["white_label"] = payload
@@ -234,20 +298,19 @@ def update_website_context(context) -> None:
 		favicon = safe_public_asset_url(assets.get("favicon"), fallback=logo)
 		login_bg = safe_public_asset_url(assets.get("login_background"))
 
-		# Login template renders `<img class="app-logo" src="{{ logo }}">`.
 		context["logo"] = logo
-		# Website navbar brand image.
 		context["brand_image"] = logo
-		# Desk splash_screen.html renders `<img src="{{ splash_image }}">`.
+		context["brand_logo"] = logo
 		context["splash_image"] = splash
-		# Favicon and MIME type.
 		context["favicon"] = favicon
 		context["favicon_type"] = get_image_mime_type(favicon, default="image/x-icon")
-		# Login background is kept distinct from the logo.
 		if login_bg:
 			context["login_background"] = login_bg
 	except Exception:
-		frappe.log_error(title="white_label.boot.update_website_context failed")
+		try:
+			frappe.log_error(title="white_label.boot.update_website_context failed")
+		except Exception:
+			pass
 
 
 def _get_bootinfo_payload() -> dict:
@@ -280,7 +343,10 @@ def _build_payload() -> dict:
 			if doc.is_active:
 				apps_payload[doc.app_name] = doc.as_payload()
 		except Exception:
-			frappe.log_error(title=f"white_label: failed to load App Branding Config {name}")
+			try:
+				frappe.log_error(title=f"white_label: failed to load App Branding Config {name}")
+			except Exception:
+				pass
 
 	global_payload["apps"] = apps_payload
 	global_payload["installed_apps"] = sorted(installed)

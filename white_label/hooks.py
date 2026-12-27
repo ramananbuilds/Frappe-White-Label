@@ -42,6 +42,7 @@ doc_events = {
 }
 
 # Override Frappe's /manifest.json so PWA installs use the configured brand.
+page_renderer = ["white_label.www.manifest.ManifestPageRenderer"]
 website_route_rules = [
 	{"from_route": "/manifest.json", "to_route": "manifest"},
 	{"from_route": "/wl-manifest.json", "to_route": "manifest"},

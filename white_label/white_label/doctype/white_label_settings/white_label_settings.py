@@ -15,7 +15,29 @@ class WhiteLabelSettings(Document):
 	def on_update(self):
 		frappe.cache().delete_key(CACHE_KEY)
 		self._sync_otp_issuer()
+		self._sync_navbar_app_logo()
 		self._invalidate_text_rules()
+
+	def _sync_navbar_app_logo(self) -> None:
+		"""Keep Navbar Settings.app_logo in sync when empty or matching prior global logo.
+
+		Frappe v16's desktop.py reads Navbar Settings.app_logo server-side for
+		the top-left Desktop header logo before JS executes.
+		"""
+		if not self.enabled:
+			return
+		logo = safe_public_asset_url(self.global_logo)
+		if not logo:
+			return
+		try:
+			current = frappe.db.get_single_value("Navbar Settings", "app_logo")
+			if current != logo:
+				frappe.db.set_single_value("Navbar Settings", "app_logo", logo, update_modified=False)
+		except Exception:
+			try:
+				frappe.log_error(title="white_label: Navbar Settings app_logo sync failed")
+			except Exception:
+				pass
 
 	def _sync_otp_issuer(self) -> None:
 		if not (self.enabled and self.sync_otp_issuer and self.brand_name):
