@@ -2,25 +2,24 @@ from __future__ import annotations
 
 import frappe
 
-from white_label.utils.text_replacer import apply_replacements
+from white_label.utils.text_replacer import apply_replacements_html
 
-# By the time after_request runs, the PDF is already a binary blob. We have
-# to intercept at the HTML stage, which is what frappe.utils.pdf.get_pdf
-# takes as input. Wrapping it once per worker keeps the change local.
+# By the time after_request runs, a PDF is already a binary blob. We intercept
+# at the HTML stage in frappe.utils.pdf.get_pdf for PDFs, and use Frappe's
+# sanctioned `override_whitelisted_methods` hook for printview HTTP requests
+# so permission checks, guest restrictions, and allowed HTTP methods stay
+# completely intact without modifying private Frappe registries.
 
 _PATCHED = False
-_FLAG = "_wl_pdf_patched"
 
 
 def install_once(*args, **kwargs) -> None:
 	global _PATCHED
-	if _PATCHED or getattr(frappe.local, _FLAG, False):
+	if _PATCHED:
 		return
 	try:
 		_install_pdf_patch()
-		_install_printview_patch()
 		_PATCHED = True
-		frappe.local.__setattr__(_FLAG, True)
 	except Exception:
 		frappe.log_error(title="white_label.print_overrides.install_once failed")
 
@@ -43,7 +42,7 @@ def _install_pdf_patch() -> None:
 	def wrapped(html, options=None, output=None):
 		try:
 			if _enabled() and html:
-				html = apply_replacements(html)
+				html = apply_replacements_html(html)
 		except Exception:
 			frappe.log_error(title="white_label.print_overrides.get_pdf_wrapper failed")
 		return original(html, options=options, output=output)
@@ -54,30 +53,52 @@ def _install_pdf_patch() -> None:
 
 
 def _install_printview_patch() -> None:
-	# Headless conversions sometimes grab the print preview before the
-	# client text replacer has had a chance to mutate it. Apply server-side
-	# so the rebrand is baked into the HTML returned to the browser.
-	try:
-		import frappe.www.printview as pv
-	except Exception:
-		return
+	"""Retained as a safe no-op for coexistence with agency_core.print_fix.
 
-	if getattr(pv, "_wl_wrapped", False):
-		return
-	if not hasattr(pv, "get_html_and_style"):
-		return
+	Print preview branding is registered via `override_whitelisted_methods`
+	in hooks.py pointing at `white_label.print_overrides.get_html_and_style`,
+	so monkeypatching frappe.www.printview.get_html_and_style is no longer
+	needed and would risk dropping it from Frappe's whitelist set.
+	"""
+	return
 
-	original = pv.get_html_and_style
 
-	def wrapped(*args, **kwargs):
-		result = original(*args, **kwargs)
+@frappe.whitelist()
+def get_html_and_style(
+	doc: str | dict,
+	name: str | None = None,
+	print_format: str | None = None,
+	no_letterhead: bool | None = None,
+	letterhead: str | None = None,
+	trigger_print: bool = False,
+	style: str | None = None,
+	settings: str | dict | None = None,
+) -> dict[str, str | None]:
+	"""Sanctioned override for frappe.www.printview.get_html_and_style.
+
+	Delegates permission checks, document loading, and rendering to the
+	upstream implementation, then applies HTML-safe text replacements to the
+	rendered preview markup when enabled.
+	"""
+	from frappe.www.printview import get_html_and_style as upstream_get_html_and_style
+
+	result = upstream_get_html_and_style(
+		doc=doc,
+		name=name,
+		print_format=print_format,
+		no_letterhead=no_letterhead,
+		letterhead=letterhead,
+		trigger_print=trigger_print,
+		style=style,
+		settings=settings,
+	)
+
+	if isinstance(result, dict) and result.get("html") and not getattr(frappe.local, "_wl_printview_applied", False):
 		try:
-			if _enabled() and isinstance(result, dict) and result.get("html"):
-				result["html"] = apply_replacements(result["html"])
+			if _enabled():
+				result["html"] = apply_replacements_html(result["html"])
+				frappe.local._wl_printview_applied = True
 		except Exception:
-			frappe.log_error(title="white_label.print_overrides.printview_wrapper failed")
-		return result
+			frappe.log_error(title="white_label.print_overrides.get_html_and_style failed")
 
-	wrapped.__wrapped__ = original  # type: ignore[attr-defined]
-	pv.get_html_and_style = wrapped
-	pv._wl_wrapped = True
+	return result

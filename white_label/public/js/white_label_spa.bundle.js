@@ -1,17 +1,21 @@
 // SPA entry. Injected by the after_request middleware into any HTML
-// response served on a registered SPA route prefix.
+// response served on a registered SPA route prefix (/crm, /helpdesk, etc.).
 
-import { getMergedTextReplacements } from "./modules/config";
 import { installTextReplacer } from "./modules/text_replacer";
 import { installLinkBlocker } from "./modules/link_blocker";
 import { installSpaOverrides } from "./modules/spa_overrides";
 import { installTheme } from "./modules/theme";
+import { ensureStyleTag } from "./modules/logo_map";
 
 const CONFIG_URL = "/api/method/white_label.api.branding.get_config";
+let historyHooked = false;
 
-async function fetchConfig() {
+async function resolveConfig() {
+	if (typeof window !== "undefined" && window.white_label && typeof window.white_label.enabled === "boolean") {
+		return window.white_label;
+	}
 	try {
-		const res = await fetch(CONFIG_URL, { credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": "" } });
+		const res = await fetch(CONFIG_URL, { credentials: "same-origin" });
 		if (!res.ok) return null;
 		const json = await res.json();
 		return json.message || null;
@@ -21,14 +25,13 @@ async function fetchConfig() {
 }
 
 async function start() {
-	const config = await fetchConfig();
+	const config = await resolveConfig();
 	if (!config || !config.enabled) return;
 	window.white_label = config;
 
 	const spaPrefix = window.__white_label_spa_prefix || guessPrefix();
 
 	installTheme(config.theme);
-
 	installSpaOverrides(config, spaPrefix);
 
 	installTextReplacer(getMergedTextReplacementsForSpa(config, spaPrefix), {
@@ -40,40 +43,36 @@ async function start() {
 	installLinkBlocker(config.url_policy || {});
 
 	const css = (config.advanced && config.advanced.custom_css) || "";
-	if (css) {
-		const s = document.createElement("style");
-		s.dataset.wl = "custom";
-		s.textContent = css;
-		document.head.appendChild(s);
-	}
+	ensureStyleTag("custom", css);
 
-	// Vue Router uses pushState, which doesn't trigger DOMContentLoaded.
-	// Hook history events to keep applying overrides as the user navigates.
-	let lastPath = window.location.pathname;
-	const onNav = () => {
-		const cur = window.location.pathname;
-		if (cur !== lastPath) {
-			lastPath = cur;
-			installSpaOverrides(config, spaPrefix);
-		}
-	};
-	window.addEventListener("popstate", onNav);
-	const origPush = history.pushState;
-	history.pushState = function (...args) {
-		const r = origPush.apply(this, args);
-		setTimeout(onNav, 0);
-		return r;
-	};
-	const origReplace = history.replaceState;
-	history.replaceState = function (...args) {
-		const r = origReplace.apply(this, args);
-		setTimeout(onNav, 0);
-		return r;
-	};
+	// Hook history navigation exactly once (Vue Router pushState / replaceState / popstate).
+	if (!historyHooked) {
+		historyHooked = true;
+		let lastPath = window.location.pathname;
+		const onNav = () => {
+			const cur = window.location.pathname;
+			if (cur !== lastPath) {
+				lastPath = cur;
+				installSpaOverrides(config, window.__white_label_spa_prefix || guessPrefix());
+			}
+		};
+		window.addEventListener("popstate", onNav);
+		const origPush = history.pushState;
+		history.pushState = function (...args) {
+			const r = origPush.apply(this, args);
+			setTimeout(onNav, 0);
+			return r;
+		};
+		const origReplace = history.replaceState;
+		history.replaceState = function (...args) {
+			const r = origReplace.apply(this, args);
+			setTimeout(onNav, 0);
+			return r;
+		};
+	}
 }
 
 function guessPrefix() {
-	// Fall back: take the first path segment of the URL.
 	const p = (window.location.pathname || "/").split("/").filter(Boolean);
 	return p.length ? `/${p[0]}` : "/";
 }
@@ -82,22 +81,34 @@ function getMergedTextReplacementsForSpa(config, spaPrefix) {
 	const rules = [];
 	const policy = config.text_policy || {};
 	if (!policy.enabled) return rules;
-	(policy.replacements || []).forEach((r) => rules.push(r));
 
-	// Apply the matching SPA's per-app text replacements too
+	const seen = new Set();
+	const addRule = (r) => {
+		if (!r || !r.find) return;
+		const key = `${r.find}\0${r.case_sensitive ? 1 : 0}\0${r.whole_word ? 1 : 0}\0${r.is_regex ? 1 : 0}`;
+		if (seen.has(key)) return;
+		seen.add(key);
+		rules.push(r);
+	};
+
+	(policy.replacements || []).forEach(addRule);
+
 	for (const [, app] of Object.entries(config.apps || {})) {
 		const spa = app && app.spa;
 		if (!spa || !spa.is_spa || !app.is_active) continue;
-		if (spa.route_prefix && (spaPrefix === spa.route_prefix || (spaPrefix || "").startsWith(spa.route_prefix))) {
-			(app.text_replacements || []).forEach((r) => rules.push(r));
+		if (spa.route_prefix && (spaPrefix === spa.route_prefix || (spaPrefix || "").startsWith(spa.route_prefix + "/"))) {
+			(app.text_replacements || []).forEach(addRule);
 			break;
 		}
 	}
 
 	if (config.brand_name) {
-		rules.push({ find: "Frappe Framework", replace: config.brand_name, case_sensitive: true, whole_word: false, is_regex: false });
-		rules.push({ find: "ERPNext", replace: config.brand_name, case_sensitive: true, whole_word: true, is_regex: false });
-		rules.push({ find: "Frappe", replace: config.brand_name, case_sensitive: true, whole_word: true, is_regex: false });
+		addRule({ find: "Frappe Framework", replace: config.brand_name, case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Technologies", replace: config.brand_name, case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Helpdesk", replace: "Helpdesk", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe CRM", replace: "CRM", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe HR", replace: "HR", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "ERPNext", replace: config.brand_name, case_sensitive: true, whole_word: true, is_regex: false });
 	}
 	return rules;
 }

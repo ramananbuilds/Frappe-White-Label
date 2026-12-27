@@ -1,25 +1,29 @@
 from __future__ import annotations
 
-
 import frappe
 
 from white_label.api.apps import sync_installed_apps
 from white_label.boot import clear_cache
 
+# Keep defaults conservative: never replace vendor domains with empty strings
+# (which leaves broken sentences/URLs), and keep BizSmith capitalization exact.
 DEFAULT_TEXT_REPLACEMENTS: list[dict] = [
-	{"find": "ERPNext", "replace": "", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe Framework", "replace": "", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe", "replace": "", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
-	{"find": "frappe.io", "replace": "", "whole_word": 0, "case_sensitive": 0, "enabled": 1},
-	{"find": "erpnext.com", "replace": "", "whole_word": 0, "case_sensitive": 0, "enabled": 1},
+	{"find": "Frappe Framework", "replace": "BizSmith", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe Helpdesk", "replace": "Helpdesk", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe CRM", "replace": "CRM", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe HR", "replace": "HR", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe Cloud", "replace": "BizSmith Cloud", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "Frappe Technologies", "replace": "BizSmith", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	{"find": "ERPNext", "replace": "BizSmith", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
 ]
 
 DEFAULT_BLOCKED_URLS: list[dict] = [
-	{"pattern": "frappe.io", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe homepage"},
-	{"pattern": "frappeframework.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe docs"},
-	{"pattern": "erpnext.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "ERPNext marketing site"},
-	{"pattern": "docs.erpnext.com", "match_type": "contains", "action": "remove", "enabled": 1, "label": "ERPNext docs"},
-	{"pattern": "discuss.frappe.io", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe forum"},
+	{"pattern": "frappe.io", "match_type": "host", "action": "remove", "enabled": 1, "label": "Frappe homepage / support"},
+	{"pattern": "frappeframework.com", "match_type": "host", "action": "remove", "enabled": 1, "label": "Frappe docs"},
+	{"pattern": "frappecloud.com", "match_type": "host", "action": "remove", "enabled": 1, "label": "Frappe Cloud"},
+	{"pattern": "erpnext.com", "match_type": "host", "action": "remove", "enabled": 1, "label": "ERPNext marketing site"},
+	{"pattern": "docs.erpnext.com", "match_type": "host", "action": "remove", "enabled": 1, "label": "ERPNext docs"},
+	{"pattern": "discuss.frappe.io", "match_type": "host", "action": "remove", "enabled": 1, "label": "Frappe forum"},
 	{"pattern": "github.com/frappe", "match_type": "contains", "action": "remove", "enabled": 1, "label": "Frappe GitHub"},
 	{"pattern": "x.com/frappetech", "match_type": "contains", "action": "remove", "enabled": 1},
 	{"pattern": "twitter.com/frappetech", "match_type": "contains", "action": "remove", "enabled": 1},

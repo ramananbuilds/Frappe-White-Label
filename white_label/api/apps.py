@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import frappe
 
-from white_label.boot import clear_cache
+from white_label.boot import _get_bootinfo_payload, clear_cache
 from white_label.spa_defaults import get_defaults as get_spa_defaults
+from white_label.utils.assets import DEFAULT_FALLBACK_LOGO, safe_public_asset_url
 
 
 def get_app_meta(app: str) -> dict:
@@ -26,6 +27,50 @@ def get_app_meta(app: str) -> dict:
 		"home": _first("app_home", f"/app/{app}"),
 		"license": _first("app_license"),
 	}
+
+
+@frappe.whitelist()
+def get_apps() -> list[dict]:
+	"""Override for `frappe.apps.get_apps` so CRM & Helpdesk switchers render branded metadata.
+
+	Preserves upstream permission checks (`has_permission`) and setup-wizard
+	filtering. When White Label is disabled, returns the upstream list unchanged.
+	"""
+	from frappe.apps import get_apps as upstream_get_apps
+
+	apps = upstream_get_apps()
+	payload = _get_bootinfo_payload() or {}
+	if not payload.get("enabled"):
+		return apps
+
+	apps_cfg = payload.get("apps") or {}
+	global_logo = safe_public_asset_url((payload.get("assets") or {}).get("logo"), fallback=DEFAULT_FALLBACK_LOGO)
+	branded: list[dict] = []
+
+	for item in apps or []:
+		if not isinstance(item, dict):
+			branded.append(item)
+			continue
+		app_name = item.get("name")
+		cfg = apps_cfg.get(app_name) if app_name else None
+		entry = dict(item)
+		if cfg and cfg.get("is_active"):
+			if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
+				continue
+			if cfg.get("custom_title"):
+				entry["title"] = cfg["custom_title"]
+			custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
+			entry["logo"] = custom_logo or global_logo
+			if cfg.get("custom_home_route"):
+				entry["route"] = cfg["custom_home_route"]
+		else:
+			# Replace bare vendor logos with global/neutral fallback when enabled.
+			raw_logo = str(entry.get("logo") or "")
+			if not raw_logo or raw_logo.startswith(("/assets/frappe/", "/assets/erpnext/", "/assets/hrms/", "/assets/crm/images/logo", "/assets/helpdesk/desk/")):
+				entry["logo"] = global_logo
+		branded.append(entry)
+
+	return branded
 
 
 @frappe.whitelist()

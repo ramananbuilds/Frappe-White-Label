@@ -6,9 +6,25 @@
 	text-decoration: none;
 }
 
-/* Default-hide common Frappe-branded surfaces. Visibility is also enforced
-   from JS, but the CSS is loaded earlier so there's no flash. */
+/* Vue-safe inline SVG brand swap: hide only the matched brand SVG while
+   keeping it in Vue's virtual DOM tree so re-renders never throw. */
+.wl-hidden-brand-svg {
+	display: none !important;
+}
+
+.wl-brand-replacement-img {
+	display: inline-block;
+	object-fit: contain;
+	flex-shrink: 0;
+	pointer-events: none;
+}
+
+/* Default-hide exact upstream support triggers so there is no flash
+   before JS filters dropdown menus. Never hide generic app logos or
+   broad image directories here. */
 [data-original-title="Frappe Support"],
-.dropdown-item[onclick*="frappe.io/support"] {
+.dropdown-item[onclick*="frappe.io/support"],
+.dropdown-item[onclick*="support.frappe.io"],
+.dropdown-item[onclick*="frappecloud.com/support"] {
 	display: none !important;
 }

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 # Mirrors the rules the client text replacer applies so server-rendered
-# output (emails, PDFs, portal pages, print preview) lands consistent.
+# output (print preview, PDFs, system emails) lands consistent while
+# preserving HTML tags, URLs, attributes, scripts, styles, and code blocks.
 
-
+import html
 import re
-from functools import lru_cache
+from html.parser import HTMLParser
 
 import frappe
+
+_SKIP_HTML_TAGS = frozenset({"script", "style", "noscript", "textarea", "code", "pre"})
 
 
 def get_brand_name(default: str = "") -> str:
@@ -24,15 +27,79 @@ def apply_replacements(text: str | None) -> str:
 	if not text:
 		return text or ""
 	rules = _compiled_rules()
+	if not rules:
+		return text
 	out = text
 	for pattern, repl in rules:
 		out = pattern.sub(repl, out)
 	return out
 
 
-@lru_cache(maxsize=1)
-def _compiled_rules_cache_key() -> str:
-	return "v1"
+class _SafeTextHTMLRewriter(HTMLParser):
+	"""Rewrite only visible text nodes, leaving tags, attributes, and URLs untouched."""
+
+	def __init__(self, rules: list[tuple[re.Pattern[str], str]]):
+		super().__init__(convert_charrefs=False)
+		self._rules = rules
+		self._skip_depth = 0
+		self._parts: list[str] = []
+
+	def handle_starttag(self, tag: str, attrs):
+		if tag.lower() in _SKIP_HTML_TAGS:
+			self._skip_depth += 1
+		self._parts.append(self.get_starttag_text() or f"<{tag}>")
+
+	def handle_startendtag(self, tag: str, attrs):
+		self._parts.append(self.get_starttag_text() or f"<{tag}/>")
+
+	def handle_endtag(self, tag: str):
+		if tag.lower() in _SKIP_HTML_TAGS and self._skip_depth > 0:
+			self._skip_depth -= 1
+		self._parts.append(f"</{tag}>")
+
+	def handle_data(self, data: str):
+		if self._skip_depth == 0 and data:
+			for pattern, repl in self._rules:
+				data = pattern.sub(repl, data)
+		self._parts.append(data)
+
+	def handle_entityref(self, name: str):
+		self._parts.append(f"&{name};")
+
+	def handle_charref(self, name: str):
+		self._parts.append(f"&#{name};")
+
+	def handle_comment(self, data: str):
+		self._parts.append(f"<!--{data}-->")
+
+	def handle_decl(self, decl: str):
+		self._parts.append(f"<!{decl}>")
+
+	def handle_pi(self, data: str):
+		self._parts.append(f"<?{data}>")
+
+	def unknown_decl(self, data: str):
+		self._parts.append(f"<![{data}]>")
+
+	def get_html(self) -> str:
+		return "".join(self._parts)
+
+
+def apply_replacements_html(markup: str | None) -> str:
+	"""Apply text replacements only to HTML text nodes, preserving tags/URLs/scripts."""
+	if not markup:
+		return markup or ""
+	rules = _compiled_rules()
+	if not rules:
+		return markup
+	try:
+		rewriter = _SafeTextHTMLRewriter(rules)
+		rewriter.feed(markup)
+		rewriter.close()
+		return rewriter.get_html()
+	except Exception:
+		# Never corrupt markup on parser failure.
+		return markup
 
 
 def _compiled_rules() -> list[tuple[re.Pattern[str], str]]:
@@ -66,3 +133,7 @@ def _compiled_rules() -> list[tuple[re.Pattern[str], str]]:
 
 	frappe.local._white_label_rules = rules
 	return rules
+
+
+def escape_html_text(value: str | None) -> str:
+	return html.escape(value or "", quote=True)

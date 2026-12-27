@@ -1,19 +1,19 @@
 from __future__ import annotations
 
 # Applied at install and migrate. Only fills blank fields, so editing a row
-# in the UI is never overwritten. If a selector ages out, fix it in the row
-# rather than this file - changes here only affect fresh installs.
+# in the UI is never overwritten. All selectors MUST be valid standard browser
+# CSS (never Playwright pseudo-selectors like :has-text()).
 #
 # app_name -> defaults dict
 SPA_DEFAULTS: dict[str, dict] = {
 	"crm": {
 		"route_prefix": "/crm",
 		"hide_about": [
-			".dialog[role='dialog'] .font-semibold:has-text('Frappe CRM')",
 			"[data-modal='about']",
 		],
 		"hide_help": [
 			"a[href*='docs.frappecrm.com']",
+			"a[href*='docs.frappe.io/crm']",
 			"a[href*='frappe.io/crm']",
 			"button[title='Help']",
 		],
@@ -24,13 +24,11 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"[data-onboarding]",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
 			"a[href*='github.com/frappe']",
 		],
 		"logo_replace": [
-			"img[alt*='CRM' i]",
-			"img[src*='/crm/'][src*='logo']",
-			".sidebar img[alt*='logo' i]",
+			"img[src*='/crm/images/logo.svg']",
+			"img[src*='/crm/images/logo.png']",
 		],
 	},
 	"helpdesk": {
@@ -40,6 +38,7 @@ SPA_DEFAULTS: dict[str, dict] = {
 		],
 		"hide_help": [
 			"a[href*='docs.frappehelpdesk.com']",
+			"a[href*='docs.frappe.io/helpdesk']",
 			"a[href*='frappe.io/helpdesk']",
 		],
 		"hide_onboarding": [
@@ -47,11 +46,10 @@ SPA_DEFAULTS: dict[str, dict] = {
 			".driver-popover",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
 		"logo_replace": [
-			"img[alt*='Helpdesk' i]",
-			"img[src*='/helpdesk/'][src*='logo']",
+			"img[src*='/helpdesk/desk/favicon.svg']",
 		],
 	},
 	"drive": {
@@ -64,10 +62,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 		],
 		"hide_extra": [
 			".powered-by",
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
 		"logo_replace": [
-			"img[alt*='Drive' i]",
 			"img[src*='/drive/'][src*='logo']",
 		],
 	},
@@ -81,11 +78,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			".onboarding",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
-		"logo_replace": [
-			"img[alt*='Gameplan' i]",
-		],
+		"logo_replace": [],
 	},
 	"insights": {
 		"route_prefix": "/insights",
@@ -97,10 +92,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"a[href*='frappe.io/insights']",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
 		"logo_replace": [
-			"img[alt*='Insights' i]",
 			"img[src*='/insights/'][src*='logo']",
 		],
 	},
@@ -113,11 +107,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"a[href*='docs.frappe.io/builder']",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
-		"logo_replace": [
-			"img[alt*='Builder' i]",
-		],
+		"logo_replace": [],
 	},
 	"mail": {
 		"route_prefix": "/mail",
@@ -125,11 +117,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"[data-modal='about']",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
-		"logo_replace": [
-			"img[alt*='Mail' i]",
-		],
+		"logo_replace": [],
 	},
 	"meet": {
 		"route_prefix": "/meet",
@@ -137,11 +127,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"[data-modal='about']",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
-		"logo_replace": [
-			"img[alt*='Meet' i]",
-		],
+		"logo_replace": [],
 	},
 	"lms": {
 		"route_prefix": "/lms",
@@ -149,11 +137,9 @@ SPA_DEFAULTS: dict[str, dict] = {
 			"[data-modal='about']",
 		],
 		"hide_extra": [
-			"a[href*='frappe.io']",
+			"a[href*='github.com/frappe']",
 		],
-		"logo_replace": [
-			"img[alt*='LMS' i]",
-		],
+		"logo_replace": [],
 	},
 }
 
