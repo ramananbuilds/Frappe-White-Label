@@ -26,9 +26,11 @@ except Exception:
 from white_label.utils.assets import (
 	DEFAULT_BRAND_NAME,
 	DEFAULT_FALLBACK_LOGO,
+	encode_asset_url,
 	get_image_mime_type,
 	safe_public_asset_url,
 )
+from white_label.utils.image_optimize import get_optimized_asset_url
 
 no_cache = True
 
@@ -62,17 +64,22 @@ def _build_manifest_payload() -> dict:
 		logo = DEFAULT_FALLBACK_LOGO
 		favicon = logo
 
-	logo_type = get_image_mime_type(logo, default="image/png")
-	fav_type = get_image_mime_type(favicon, default=logo_type)
+	icon_192 = encode_asset_url(get_optimized_asset_url(logo, kind="pwa_192", generate=True) or logo) or logo
+	icon_512 = encode_asset_url(get_optimized_asset_url(logo, kind="pwa_512", generate=True) or logo) or logo
+	fav_enc = encode_asset_url(favicon) or favicon
+
+	logo_192_type = get_image_mime_type(icon_192, default="image/png")
+	logo_512_type = get_image_mime_type(icon_512, default="image/png")
+	fav_type = get_image_mime_type(fav_enc, default=logo_192_type)
 
 	icons = [
-		{"src": logo, "sizes": "192x192", "type": logo_type, "purpose": "any"},
-		{"src": logo, "sizes": "512x512", "type": logo_type, "purpose": "any"},
+		{"src": icon_192, "sizes": "192x192", "type": logo_192_type, "purpose": "any"},
+		{"src": icon_512, "sizes": "512x512", "type": logo_512_type, "purpose": "any"},
 	]
 	if fav_type == "image/svg+xml":
-		icons.append({"src": favicon, "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"})
-	elif favicon != logo:
-		icons.append({"src": favicon, "sizes": "any", "type": fav_type, "purpose": "any"})
+		icons.append({"src": fav_enc, "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"})
+	elif fav_enc != icon_192 and fav_enc != icon_512 and fav_enc != encode_asset_url(logo):
+		icons.append({"src": fav_enc, "sizes": "any", "type": fav_type, "purpose": "any"})
 
 	return {
 		"name": brand,

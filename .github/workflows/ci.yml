@@ -50,6 +50,15 @@ jobs:
             node --input-type=module --check < "$f"
           done
 
+      - name: Standalone Python unit tests (no bench required)
+        run: python -m unittest white_label.tests.test_white_label_unit -v
+
+      - name: Standalone JS override regression tests
+        run: |
+          npm install --no-save esbuild
+          npx esbuild white_label/tests/test_js_overrides.mjs --bundle --platform=node --format=esm --outfile=/tmp/test_js_overrides.bundle.mjs
+          node /tmp/test_js_overrides.bundle.mjs
+
   test:
     runs-on: ubuntu-latest
     needs: lint

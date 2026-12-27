@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import mimetypes
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse, urlunparse
 
 DEFAULT_FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg"
-DEFAULT_BRAND_NAME = "BizSmith"
+DEFAULT_BRAND_NAME = "App"
 
 # Known upstream vendor hosts (exact domain or subdomain match only).
 UPSTREAM_VENDOR_HOSTS = (
@@ -184,8 +184,20 @@ def resolve_approved_support_url(url: str | None) -> str | None:
 
 
 def get_support_menu_label(brand_name: str | None) -> str:
-	name = (brand_name or "").strip() or DEFAULT_BRAND_NAME
-	return f"{name} Support"
+	name = (brand_name or "").strip()
+	return f"{name} Support" if name else "Support"
+
+
+def encode_asset_url(url: str | None) -> str | None:
+	"""Percent-encode path segments safely without double-encoding or altering origin/query."""
+	if not url or not isinstance(url, str):
+		return None
+	raw = url.strip()
+	if not raw:
+		return None
+	parsed = urlparse(raw)
+	encoded_path = quote(unquote(parsed.path), safe="/:@!$&'()*+,;=-._~")
+	return urlunparse((parsed.scheme, parsed.netloc, encoded_path, parsed.params, parsed.query, parsed.fragment))
 
 
 def is_upstream_support_item(item: dict | None) -> bool:
