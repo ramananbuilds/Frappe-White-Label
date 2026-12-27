@@ -1,18 +1,21 @@
-// Desk entry. Loaded by app_include_js inside /app/*.
+// Desk entry. Loaded by app_include_js inside /desk and /app/*.
 import { getConfig, getMergedTextReplacements, debug } from "./modules/config";
 import { installTextReplacer } from "./modules/text_replacer";
 import { installLinkBlocker } from "./modules/link_blocker";
 import { installUiOverrides } from "./modules/ui_overrides";
 import { installTheme } from "./modules/theme";
 
+let started = false;
+
 function start() {
+	if (started) return;
 	const config = getConfig();
 	if (!config || !config.enabled) return;
+	started = true;
 
 	debug(config, "starting", config);
 
 	installTheme(config.theme);
-
 	installUiOverrides(config);
 
 	installTextReplacer(getMergedTextReplacements(config), {
@@ -23,10 +26,11 @@ function start() {
 
 	installLinkBlocker(config.url_policy || {});
 
-	// Frappe re-renders the toolbar on route changes; re-apply when it does.
+	// Re-apply idempotently when Desk refreshes toolbar or finishes booting.
 	if (typeof $ !== "undefined") {
-		$(document).on("toolbar_setup", () => installUiOverrides(config));
-		$(document).on("app_ready", () => installUiOverrides(config));
+		$(document).off(".wl").on("toolbar_setup.wl app_ready.wl desktop_screen.wl", () => {
+			installUiOverrides(config);
+		});
 	}
 }
 

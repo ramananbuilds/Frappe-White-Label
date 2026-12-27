@@ -1,15 +1,18 @@
-// Website / portal entry. No frappe.boot here, so we may need to fetch
-// the config from the public API on first load.
+// Website / login / portal entry.
+// Server-side update_website_context already renders the logo, splash_image,
+// favicon, and brand_html before first paint; this enhances dynamic surfaces.
 import { getConfig, getMergedTextReplacements } from "./modules/config";
 import { installTextReplacer } from "./modules/text_replacer";
 import { installLinkBlocker } from "./modules/link_blocker";
 import { installTheme } from "./modules/theme";
+import { ensureStyleTag, isSafeAssetUrl } from "./modules/logo_map";
 
 async function start() {
 	let config = getConfig();
 	if (!config || !config.enabled) {
 		try {
 			const res = await fetch("/api/method/white_label.api.branding.get_config", { credentials: "same-origin" });
+			if (!res.ok) return;
 			const json = await res.json();
 			config = json.message || { enabled: false };
 			window.white_label = config;
@@ -30,20 +33,20 @@ async function start() {
 	installLinkBlocker(config.url_policy || {});
 
 	const assets = config.assets || {};
-	if (assets.favicon) {
-		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => l.setAttribute("href", assets.favicon));
+	if (isSafeAssetUrl(assets.favicon)) {
+		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => {
+			if (l.getAttribute("href") !== assets.favicon) l.setAttribute("href", assets.favicon);
+		});
 	}
-	if (assets.logo) {
-		document.querySelectorAll(".navbar-brand img, .website-logo img, img.brand-image").forEach((img) => img.setAttribute("src", assets.logo));
+	if (isSafeAssetUrl(assets.logo)) {
+		document.querySelectorAll(".navbar-brand img, .website-logo img, img.brand-image, img.app-logo").forEach((img) => {
+			if (img.getAttribute("src") !== assets.logo) img.setAttribute("src", assets.logo);
+			img.style.visibility = "visible";
+		});
 	}
 
 	const css = (config.advanced && config.advanced.custom_css) || "";
-	if (css) {
-		const s = document.createElement("style");
-		s.dataset.wl = "custom";
-		s.textContent = css;
-		document.head.appendChild(s);
-	}
+	ensureStyleTag("custom", css);
 }
 
 if (document.readyState === "loading") {

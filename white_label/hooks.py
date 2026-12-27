@@ -6,24 +6,32 @@ app_email = "whoisshahab@gmail.com"
 app_license = "mit"
 app_logo_url = "/assets/white_label/images/white-label-logo.svg"
 
-# Assets
-app_include_js = ["white_label.bundle.js", "white_label/js/fix-spa-logos.js"]
+# Assets — legacy fix-spa-logos.js has been retired from default includes
+# and replaced by scoped, Vue-safe brand overrides in the built bundles.
+app_include_js = ["white_label.bundle.js"]
 app_include_css = ["white_label.bundle.css"]
-web_include_js = ["white_label_web.bundle.js", "white_label/js/fix-spa-logos.js"]
+web_include_js = ["white_label_web.bundle.js"]
 web_include_css = ["white_label.bundle.css"]
 
-# Boot
+# Boot & website context (server-rendered login logo, Desk splash, favicon, menu filtering).
 extend_bootinfo = ["white_label.boot.extend_bootinfo"]
 update_website_context = ["white_label.boot.update_website_context"]
 
-# Response middleware: injects the SPA bundle on configured route prefixes.
+# Sanctioned whitelisted overrides (preserves Frappe's auth, permission checks, and HTTP methods).
+override_whitelisted_methods = {
+	"frappe.apps.get_apps": "white_label.api.apps.get_apps",
+	"frappe.www.printview.get_html_and_style": "white_label.print_overrides.get_html_and_style",
+}
+
+# Response middleware: injects SPA bundle + server-rendered <title>/meta/favicon
+# and scoped login background styles.
 after_request = ["white_label.middleware.after_response"]
 
-# One-shot installer (idempotent) for the get_pdf and printview wrappers.
+# One-shot idempotent installer for the get_pdf wrapper.
 before_request = ["white_label.print_overrides.install_once"]
 
-# Email rewrites. We mutate the document, not just the SMTP payload, so the
-# stored record matches what the recipient gets.
+# Email rewrites for outgoing system Email Queue HTML text nodes and non-email
+# Communications (incoming customer messages are never altered).
 doc_events = {
 	"Email Queue": {
 		"before_insert": "white_label.email.apply_to_email_queue",

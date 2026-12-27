@@ -50,7 +50,8 @@ CONFIG = {
 
 class TestSpaMiddleware(unittest.TestCase):
 	def test_injects_on_matching_spa_path(self):
-		with patch.object(middleware, "_get_bootinfo_payload", return_value=CONFIG):
+		with patch.object(middleware, "_get_bootinfo_payload", return_value=CONFIG), \
+			patch.object(middleware, "_resolve_bundled_asset", side_effect=lambda name: f"/assets/white_label/dist/{name}"):
 			res = FakeResponse("<html><body><div id='app'></div></body></html>")
 			middleware.after_response(response=res, request=FakeRequest("/crm/leads"))
 			body = res.get_data(as_text=True)

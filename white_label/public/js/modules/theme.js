@@ -1,6 +1,5 @@
-// Apply colour + typography tokens by injecting a <style> tag at :root.
-// Also maps our white-label tokens onto the variables Frappe and its SPAs
-// already use, so we don't have to know every individual component class.
+// Apply colour + typography tokens by injecting a single idempotent <style> tag at :root.
+import { isSafeAssetUrl, sanitizeCss } from "./logo_map";
 
 const FRAPPE_VAR_ALIASES = {
 	"--wl-primary": ["--primary", "--primary-color", "--text-on-blue", "--btn-primary-bg"],
@@ -24,6 +23,7 @@ const FRAPPE_VAR_ALIASES = {
 function buildRootBlock(vars) {
 	const lines = [];
 	for (const [token, value] of Object.entries(vars)) {
+		if (!token || !value) continue;
 		lines.push(`${token}: ${value};`);
 		for (const alias of FRAPPE_VAR_ALIASES[token] || []) {
 			lines.push(`${alias}: ${value};`);
@@ -81,8 +81,9 @@ function buildComponentRules(vars) {
 }
 
 function ensureFontLink(url) {
-	if (!url) return;
-	if (document.querySelector(`link[data-wl="font"][href="${url}"]`)) return;
+	if (!url || !isSafeAssetUrl(url)) return;
+	const existing = [...document.querySelectorAll('link[data-wl="font"]')].find((el) => el.getAttribute("href") === url);
+	if (existing) return;
 	const link = document.createElement("link");
 	link.rel = "stylesheet";
 	link.href = url;
@@ -110,5 +111,5 @@ export function installTheme(theme) {
 		style.id = id;
 		document.head.appendChild(style);
 	}
-	style.textContent = css;
+	style.textContent = sanitizeCss(css);
 }

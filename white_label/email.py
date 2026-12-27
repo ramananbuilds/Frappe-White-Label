@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-# Rewrites are applied on the document, not on the SMTP payload, so the
-# stored Email Queue / Communication record matches what the recipient sees.
-# That keeps search, audits and reply threads consistent.
-
+# Rewrites are applied to outgoing system Email Queue HTML text nodes only.
+# Incoming customer communications and customer-authored messages are left
+# untouched so business data, URLs, and quoted threads stay intact.
 
 import frappe
 
-from white_label.utils.text_replacer import apply_replacements
+from white_label.utils.text_replacer import apply_replacements, apply_replacements_html
 
 
 def _enabled() -> bool:
@@ -23,7 +22,7 @@ def apply_to_email_queue(doc, method=None) -> None:
 		return
 	try:
 		if doc.message:
-			doc.message = apply_replacements(doc.message)
+			doc.message = apply_replacements_html(doc.message)
 		if doc.sender:
 			# Sender contains "Display Name <addr>". Only rewrite the display.
 			doc.sender = _rewrite_sender(doc.sender)
@@ -36,11 +35,16 @@ def apply_to_email_queue(doc, method=None) -> None:
 def apply_to_communication(doc, method=None) -> None:
 	if not _enabled():
 		return
+	# Never alter incoming customer emails or explicit user-authored communications.
+	if getattr(doc, "sent_or_received", None) == "Received":
+		return
+	if getattr(doc, "communication_medium", None) in ("Email", "Chat", "Phone"):
+		return
 	try:
 		if doc.subject:
 			doc.subject = apply_replacements(doc.subject)
 		if doc.content:
-			doc.content = apply_replacements(doc.content)
+			doc.content = apply_replacements_html(doc.content)
 	except Exception:
 		frappe.log_error(title="white_label.email.apply_to_communication failed")
 

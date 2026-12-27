@@ -1,6 +1,13 @@
 import frappe
 from frappe.model.document import Document
 
+from white_label.utils.assets import (
+	get_support_menu_label,
+	is_safe_asset_url,
+	resolve_approved_support_url,
+	safe_public_asset_url,
+)
+
 CACHE_KEY = "white_label:bootinfo"
 
 
@@ -53,17 +60,18 @@ class WhiteLabelSettings(Document):
 		}
 		vars_map = {k: v for k, v in vars_map.items() if v}
 
+		font_url = self.font_import_url.strip() if self.font_import_url else None
+		if font_url and not is_safe_asset_url(font_url, allow_external=True, allow_private=False):
+			font_url = None
+
 		return {
 			"enabled": True,
 			"vars": vars_map,
-			"font_import_url": self.font_import_url or None,
+			"font_import_url": font_url,
 			"extra_css_variables": self.extra_css_variables or None,
 		}
 
 	def _invalidate_text_rules(self) -> None:
-		# Per-request compiled rules cache lives on frappe.local - clearing
-		# it here would have no effect across requests. The 5-min payload
-		# cache is already cleared above, which is what matters.
 		try:
 			if hasattr(frappe.local, "_white_label_rules"):
 				delattr(frappe.local, "_white_label_rules")
@@ -71,18 +79,22 @@ class WhiteLabelSettings(Document):
 			pass
 
 	def as_payload(self) -> dict:
-		"""Compact dict shipped to the client via bootinfo."""
+		"""Compact dict shipped to the client via bootinfo and public branding API."""
+		approved_support_url = resolve_approved_support_url(self.support_url)
+		support_menu_label = get_support_menu_label(self.brand_name) if approved_support_url else None
+
 		return {
 			"enabled": bool(self.enabled),
 			"brand_name": self.brand_name or None,
 			"tagline": self.tagline or None,
 			"support_email": self.support_email or None,
-			"support_url": self.support_url or None,
+			"support_url": approved_support_url,
+			"support_menu_label": support_menu_label,
 			"assets": {
-				"logo": self.global_logo or None,
-				"favicon": self.global_favicon or None,
-				"splash": self.splash_image or None,
-				"login_background": self.login_background or None,
+				"logo": safe_public_asset_url(self.global_logo),
+				"favicon": safe_public_asset_url(self.global_favicon),
+				"splash": safe_public_asset_url(self.splash_image),
+				"login_background": safe_public_asset_url(self.login_background),
 			},
 			"visibility": {
 				"hide_about_dialog": bool(self.hide_about_dialog),
@@ -92,6 +104,12 @@ class WhiteLabelSettings(Document):
 				"hide_keyboard_shortcuts": bool(self.hide_keyboard_shortcuts),
 				"hide_powered_by": bool(self.hide_powered_by),
 				"hide_release_notes": bool(self.hide_release_notes),
+			},
+			"server_branding": {
+				"email_branding_enabled": bool(getattr(self, "email_branding_enabled", 1)),
+				"pdf_branding_enabled": bool(getattr(self, "pdf_branding_enabled", 1)),
+				"sync_otp_issuer": bool(getattr(self, "sync_otp_issuer", 1)),
+				"pwa_manifest_enabled": bool(getattr(self, "pwa_manifest_enabled", 1)),
 			},
 			"url_policy": {
 				"enabled": bool(self.url_policy_enabled),

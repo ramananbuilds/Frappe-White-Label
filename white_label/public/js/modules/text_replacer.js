@@ -1,8 +1,29 @@
-// TreeWalker for text nodes plus attribute scan plus a MutationObserver
-// to catch dynamic content. Skips <script>, <style>, code blocks.
+// TreeWalker for text nodes plus attribute scan plus a single MutationObserver
+// to catch dynamic content. Skips scripts, styles, form inputs, editable areas,
+// legal notices, and customer-authored document values.
 
 const ATTRS = ["title", "alt", "placeholder", "aria-label", "aria-description", "data-original-title"];
-const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "PRE"]);
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "CODE", "PRE"]);
+const SKIP_CONTAINER_SELECTOR = [
+	"[data-wl-skip]",
+	"[data-wl-legal]",
+	"[contenteditable='true']",
+	"[contenteditable='']",
+	".ql-editor",
+	".ce-block",
+	".frappe-control .control-value",
+	".like-disabled-input",
+	".timeline-item .content",
+	".comment-box",
+	".mail-content",
+].join(",");
+
+function shouldSkipElement(el) {
+	if (!el || el.nodeType !== 1) return false;
+	if (SKIP_TAGS.has(el.tagName)) return true;
+	if (el.closest && el.closest(SKIP_CONTAINER_SELECTOR)) return true;
+	return false;
+}
 
 function compile(rules) {
 	const compiled = [];
@@ -33,11 +54,12 @@ function applyToString(s, rules) {
 }
 
 function walkNode(root, rules, opts) {
+	if (!root || shouldSkipElement(root)) return;
 	if (opts.scan_text_nodes !== false) {
 		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
 			acceptNode: (n) => {
 				if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
-				if (n.parentElement && SKIP_TAGS.has(n.parentElement.tagName)) return NodeFilter.FILTER_REJECT;
+				if (shouldSkipElement(n.parentElement)) return NodeFilter.FILTER_REJECT;
 				return NodeFilter.FILTER_ACCEPT;
 			},
 		});
@@ -50,6 +72,7 @@ function walkNode(root, rules, opts) {
 	if (opts.scan_attributes !== false) {
 		const els = root.nodeType === 1 ? [root, ...root.querySelectorAll("*")] : root.querySelectorAll("*");
 		els.forEach((el) => {
+			if (shouldSkipElement(el)) return;
 			ATTRS.forEach((a) => {
 				const v = el.getAttribute && el.getAttribute(a);
 				if (!v) return;
@@ -65,7 +88,7 @@ function updateTitleAndMeta(rules) {
 		const t = applyToString(document.title, rules);
 		if (t !== document.title) document.title = t;
 	}
-	document.querySelectorAll("meta[name='description'], meta[name='application-name'], meta[property^='og:']").forEach((m) => {
+	document.querySelectorAll("meta[name='description'], meta[name='application-name'], meta[name='apple-mobile-web-app-title'], meta[property^='og:']").forEach((m) => {
 		const v = m.getAttribute("content");
 		if (!v) return;
 		const nv = applyToString(v, rules);
@@ -73,7 +96,13 @@ function updateTitleAndMeta(rules) {
 	});
 }
 
+let activeCleanup = null;
+
 export function installTextReplacer(rules, opts = {}) {
+	if (activeCleanup) {
+		activeCleanup();
+		activeCleanup = null;
+	}
 	if (!rules || !rules.length) return () => {};
 	const compiled = compile(rules);
 	if (!compiled.length) return () => {};
@@ -83,33 +112,27 @@ export function installTextReplacer(rules, opts = {}) {
 	if (opts.scan_titles_and_meta !== false) updateTitleAndMeta(compiled);
 
 	let pending = false;
+	const queue = new Set();
 	const observer = new MutationObserver((mutations) => {
-		if (pending) return;
+		for (const m of mutations) {
+			if (m.type === "childList") {
+				m.addedNodes.forEach((n) => queue.add(n));
+			} else if (m.type === "characterData" || m.type === "attributes") {
+				queue.add(m.target);
+			}
+		}
+		if (pending || !queue.size) return;
 		pending = true;
 		requestAnimationFrame(() => {
 			pending = false;
-			const touched = new Set();
-			for (const m of mutations) {
-				if (m.type === "childList") {
-					m.addedNodes.forEach((n) => {
-						if (n.nodeType === 1 && !touched.has(n)) {
-							touched.add(n);
-							walkNode(n, compiled, opts);
-						} else if (n.nodeType === 3 && n.nodeValue) {
-							const nv = applyToString(n.nodeValue, compiled);
-							if (nv !== n.nodeValue) n.nodeValue = nv;
-						}
-					});
-				} else if (m.type === "characterData" && m.target.nodeValue) {
-					const nv = applyToString(m.target.nodeValue, compiled);
-					if (nv !== m.target.nodeValue) m.target.nodeValue = nv;
-				} else if (m.type === "attributes" && ATTRS.includes(m.attributeName)) {
-					const el = m.target;
-					const v = el.getAttribute(m.attributeName);
-					if (v) {
-						const nv = applyToString(v, compiled);
-						if (nv !== v) el.setAttribute(m.attributeName, nv);
-					}
+			const nodes = [...queue];
+			queue.clear();
+			for (const n of nodes) {
+				if (n.nodeType === 1) {
+					walkNode(n, compiled, opts);
+				} else if (n.nodeType === 3 && n.nodeValue && !shouldSkipElement(n.parentElement)) {
+					const nv = applyToString(n.nodeValue, compiled);
+					if (nv !== n.nodeValue) n.nodeValue = nv;
 				}
 			}
 			if (opts.scan_titles_and_meta !== false) updateTitleAndMeta(compiled);
@@ -123,5 +146,9 @@ export function installTextReplacer(rules, opts = {}) {
 		attributeFilter: ATTRS,
 	});
 
-	return () => observer.disconnect();
+	activeCleanup = () => {
+		observer.disconnect();
+		queue.clear();
+	};
+	return activeCleanup;
 }
