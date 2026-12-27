@@ -32,7 +32,7 @@ from white_label.utils.assets import (
 
 no_cache = True
 
-_MANIFEST_PATHS = frozenset({"manifest.json", "wl-manifest.json"})
+_MANIFEST_PATHS = frozenset({"manifest.json", "wl-manifest.json", "manifest"})
 
 
 def get_context(context):
