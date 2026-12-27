@@ -175,6 +175,13 @@ function swapLogos(config) {
 	if (typeof frappe !== "undefined" && frappe.router && frappe.router.on) {
 		frappe.router.on("change", applyLogo);
 	}
+	// MutationObserver for Vue-re-rendered header-logo divs and #brand-logo
+	try {
+		const mo = new MutationObserver(() => applyLogo());
+		mo.observe(document.body, { childList: true, subtree: true });
+	} catch (e) {
+		// ignore
+	}
 }
 
 function hideAppsOnAppsScreen(config) {
