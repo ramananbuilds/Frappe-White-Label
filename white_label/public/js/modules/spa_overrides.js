@@ -127,4 +127,27 @@ export function installSpaOverrides(config, spaPrefix) {
 	// Swap inline SVG logos (viewBox-based) that src replacement can't touch
 	const spaSelectors = app.spa_logo_replace_selectors || (app.spa && app.spa.logo_replace) || null;
 	replaceSpaLogos(spaSelectors, logo);
+
+	// Fallback: replace known inline logo SVGs by viewBox when selectors don't match
+	// (Helpdesk uses viewBox="0 0 118 118", CRM uses viewBox="0 0 300 300")
+	const viewBoxLogoMap = {
+		'0 0 118 118': logo,
+		'0 0 300 300': logo,
+	};
+	Object.entries(viewBoxLogoMap).forEach(([vb, logoUrl]) => {
+		if (!logoUrl) return;
+		document.querySelectorAll(`svg[viewBox="${vb}"]`).forEach((svg) => {
+			const img = document.createElement("img");
+			img.src = logoUrl;
+			img.alt = "Logo";
+			img.style.display = "inline-block";
+			img.style.width = "100%";
+			img.style.height = "100%";
+			try {
+				svg.parentNode.replaceChild(img, svg);
+			} catch (e) {
+				// ignore
+			}
+		});
+	});
 }
