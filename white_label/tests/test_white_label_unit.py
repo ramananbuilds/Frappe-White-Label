@@ -78,7 +78,7 @@ def _ensure_fake_frappe():
 	fake_doc.Document = FakeDocument
 	fake_utils = types.ModuleType("frappe.utils")
 	fake_utils.get_assets_json = MagicMock(return_value={
-		"white_label_spa.bundle.js": "/assets/white_label/dist/js/white_label_spa.bundle.ABC123.js",
+		"white_label_spa.bundle.js": "white_label/dist/js/white_label_spa.bundle.ABC123.js",
 		"white_label.bundle.css": "/assets/white_label/dist/css/white_label.bundle.DEF456.css",
 	})
 

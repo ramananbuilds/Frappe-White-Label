@@ -114,8 +114,8 @@ def _resolve_bundled_asset(asset_name: str) -> str | None:
 
 		manifest = get_assets_json() or {}
 		resolved = manifest.get(asset_name)
-		if isinstance(resolved, str) and resolved.startswith("/assets/"):
-			return resolved
+		if isinstance(resolved, str) and resolved:
+			return resolved if resolved.startswith("/assets/") else f"/assets/{resolved.lstrip('/')}"
 	except Exception:
 		pass
 	return None
