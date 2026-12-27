@@ -49,6 +49,46 @@ function aggressiveRemove(selectors) {
 	obs.observe(document.body, { subtree: true, childList: true });
 }
 
+// Replace inline SVG logos (e.g. Helpdesk viewBox='0 0 118 118', CRM
+// viewBox='0 0 300 300') with an image (src set to the app's custom logo).
+// Selectors come from App Branding Config.spa_logo_replace_selectors
+// (newline-separated). Idempotent: once an SVG is swapped it no longer
+// matches the selector, so re-applying on route changes is safe.
+export function replaceSpaLogos(selectors, logoUrl) {
+	if (!selectors || !logoUrl) return;
+	const list = Array.isArray(selectors)
+		? selectors
+		: String(selectors).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+	if (!list.length) return;
+	const apply = () => {
+		list.forEach((sel) => {
+			try {
+				document.querySelectorAll(sel).forEach((el) => {
+					if (el.tagName !== "SVG") return;
+					const img = document.createElement("img");
+					img.src = logoUrl;
+					img.alt = el.getAttribute("aria-label") || el.getAttribute("title") || "logo";
+					img.style.display = "inline-block";
+					const width = el.getAttribute("width") || el.clientWidth;
+					const height = el.getAttribute("height") || el.clientHeight;
+					if (width) img.setAttribute("width", width);
+					if (height) img.setAttribute("height", height);
+					try {
+						el.parentNode.replaceChild(img, el);
+					} catch (e) {
+						// ignore
+					}
+				});
+			} catch (e) {
+				// ignore bad selector
+			}
+		});
+	};
+	apply();
+	const obs = new MutationObserver(() => apply());
+	obs.observe(document.body, { subtree: true, childList: true });
+}
+
 export function installSpaOverrides(config, spaPrefix) {
 	if (!config || !config.enabled) return;
 
@@ -78,4 +118,7 @@ export function installSpaOverrides(config, spaPrefix) {
 	// Replace logos with the per-app custom logo (or global logo as fallback)
 	const logo = app.custom_logo || (config.assets && config.assets.logo) || null;
 	replaceLogos(spa.logo_replace, logo);
+
+	// Swap inline SVG logos (viewBox-based) that src replacement can't touch
+	replaceSpaLogos(app.spa_logo_replace_selectors, logo);
 }

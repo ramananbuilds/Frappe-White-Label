@@ -1,3 +1,5 @@
+import { replaceSpaLogos } from "./spa_overrides";
+
 // Surgical UI overrides: hide About / Help / Tours / Setup Wizard, replace
 // the About dialog content, and swap logos.
 
@@ -136,6 +138,17 @@ function swapLogos(config) {
 			document.querySelectorAll(`[data-app='${CSS.escape(app)}'] img, .app-${CSS.escape(app)} img`).forEach((img) => {
 				img.setAttribute("src", cfg.custom_logo);
 			});
+		});
+
+		// spa_logo_replace_selectors: swap inline SVG logos (e.g. Helpdesk
+		// viewBox='0 0 118 118', CRM viewBox='0 0 300 300') with an image
+		// (src set to the app's custom logo). Re-applied on route change via
+		// the observer inside replaceSpaLogos and the frappe.router.on('change')
+		// hook below.
+		Object.entries(config.apps || {}).forEach(([app, cfg]) => {
+			if (!cfg.is_active) return;
+			const logo = cfg.custom_logo || (config.assets && config.assets.logo) || null;
+			replaceSpaLogos(cfg.spa_logo_replace_selectors, logo);
 		});
 	};
 

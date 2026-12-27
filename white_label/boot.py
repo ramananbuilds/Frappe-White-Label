@@ -7,6 +7,13 @@ CACHE_TTL = 300
 
 
 def extend_bootinfo(bootinfo) -> None:
+
+	# Always expose a white_label payload on boot so client-side JS (desk AND
+	# login/website routes) can read frappe.boot.white_label synchronously
+	# instead of falling back to an async API fetch. Guarantees the key is
+	# never missing on any route, including /login.
+	bootinfo.white_label = {"enabled": False}
+
 	try:
 		payload = _get_bootinfo_payload()
 		bootinfo.white_label = payload
