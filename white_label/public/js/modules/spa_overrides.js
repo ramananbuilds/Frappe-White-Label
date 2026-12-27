@@ -125,5 +125,6 @@ export function installSpaOverrides(config, spaPrefix) {
 	replaceLogos(spa.logo_replace, logo);
 
 	// Swap inline SVG logos (viewBox-based) that src replacement can't touch
-	replaceSpaLogos(app.spa_logo_replace_selectors, logo);
+	const spaSelectors = app.spa_logo_replace_selectors || (app.spa && app.spa.logo_replace) || null;
+	replaceSpaLogos(spaSelectors, logo);
 }
