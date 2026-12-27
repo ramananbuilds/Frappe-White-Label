@@ -86,12 +86,17 @@ function hostMatches(host, domain) {
 	return h === d || h.endsWith(`.${d}`);
 }
 
+function parseUrlSafe(raw) {
+	const base = typeof window !== "undefined" && window.location ? window.location.origin : "https://localhost";
+	return new URL(raw, base);
+}
+
 export function isUpstreamVendorUrl(url) {
 	if (!url || typeof url !== "string") return false;
 	const raw = url.trim();
 	if (!raw || (raw.startsWith("/") && !raw.startsWith("//"))) return false;
 	try {
-		const parsed = new URL(raw, window.location.origin);
+		const parsed = parseUrlSafe(raw);
 		const host = (parsed.hostname || "").toLowerCase();
 		if (UPSTREAM_VENDOR_HOSTS.some((v) => hostMatches(host, v))) return true;
 		if (hostMatches(host, "github.com")) {
@@ -109,7 +114,7 @@ export function isUpstreamSupportUrl(url) {
 	const raw = url.trim();
 	if (!raw || (raw.startsWith("/") && !raw.startsWith("//"))) return false;
 	try {
-		const parsed = new URL(raw, window.location.origin);
+		const parsed = parseUrlSafe(raw);
 		const host = (parsed.hostname || "").toLowerCase();
 		const path = (parsed.path || parsed.pathname || "").toLowerCase();
 		if (host === "support.frappe.io" || hostMatches(host, "support.frappe.io")) return true;
@@ -160,6 +165,56 @@ export function isUpstreamDocsAction(fnOrString) {
 	);
 }
 
+const UPSTREAM_DOCS_LABELS = new Set([
+	"documentation",
+	"docs",
+	"user documentation",
+	"frappe documentation",
+	"erpnext documentation",
+	"helpdesk documentation",
+	"crm documentation",
+]);
+
+const UPSTREAM_COMMUNITY_LABELS = new Set([
+	"user forum",
+	"discuss",
+	"community",
+	"report an issue",
+	"frappe cloud",
+	"login to frappe cloud",
+]);
+
+export function isUpstreamDocsLabel(label) {
+	if (!label) return false;
+	return UPSTREAM_DOCS_LABELS.has(String(label).trim().toLowerCase());
+}
+
+export function isGenericSupportLabel(label) {
+	if (!label) return false;
+	const l = String(label).trim().toLowerCase();
+	return l === "support" || UPSTREAM_SUPPORT_LABELS.has(l);
+}
+
+export function isUpstreamCommunityLabel(label) {
+	if (!label) return false;
+	return UPSTREAM_COMMUNITY_LABELS.has(String(label).trim().toLowerCase());
+}
+
+export function resolveApprovedDocs(config) {
+	if (!config || !config.docs_url) return null;
+	const url = String(config.docs_url).trim();
+	if (!url || isUpstreamVendorUrl(url)) return null;
+	if (!url.startsWith("/") || url.startsWith("//")) {
+		try {
+			const parsed = new URL(url);
+			if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+		} catch (e) {
+			return null;
+		}
+	}
+	return { url, label: "Documentation" };
+}
+
 export function resolveApprovedSupport(config) {
 	if (!config || !config.support_url) return null;
 	const url = String(config.support_url).trim();
@@ -172,8 +227,9 @@ export function resolveApprovedSupport(config) {
 			return null;
 		}
 	}
+	const brand = config.brand_name && String(config.brand_name).trim();
 	const label = (config.support_menu_label && String(config.support_menu_label).trim())
-		|| `${(config.brand_name && String(config.brand_name).trim()) || "BizSmith"} Support`;
+		|| (brand ? `${brand} Support` : "Support");
 	return { url, label };
 }
 

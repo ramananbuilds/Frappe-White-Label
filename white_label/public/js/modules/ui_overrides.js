@@ -10,13 +10,17 @@ import {
 	ensureStyleTag,
 	escapeAttr,
 	escapeHtml,
+	isGenericSupportLabel,
 	isSafeAssetUrl,
+	isUpstreamCommunityLabel,
 	isUpstreamDocsAction,
+	isUpstreamDocsLabel,
 	isUpstreamSupportAction,
 	isUpstreamSupportLabel,
 	isUpstreamSupportUrl,
 	isUpstreamVendorUrl,
 	resolveAppLogo,
+	resolveApprovedDocs,
 	resolveApprovedSupport,
 	resolveLogoForSrc,
 	swapInlineBrandSvg,
@@ -54,6 +58,7 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 	if (!Array.isArray(options) || !config || !config.enabled) return options;
 	const visibility = config.visibility || {};
 	const approvedSupport = resolveApprovedSupport(config);
+	const approvedDocs = resolveApprovedDocs(config);
 	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
 
 	let hasApprovedSupport = false;
@@ -70,12 +75,50 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 		const href = item.href || item.route || "";
 		const action = item.onclick || item.onClick || item.action || "";
 
-		// Drop upstream support entries regardless of renamed label.
+		// Upstream support entries: redirect if approved custom URL exists, else drop.
 		if (isUpstreamSupportLabel(label) || isUpstreamSupportUrl(href) || isUpstreamSupportAction(action)) {
+			if (approvedSupport) {
+				if (hasApprovedSupport) continue;
+				hasApprovedSupport = true;
+				item.label = approvedSupport.label;
+				if (item.item_label !== undefined) item.item_label = approvedSupport.label;
+				item.href = approvedSupport.url;
+				item.route = approvedSupport.url;
+				item.onclick = () => window.open(approvedSupport.url, "_blank", "noopener");
+				delete item.onClick;
+				out.push(item);
+			}
 			continue;
 		}
-		// Drop optional upstream docs/marketing actions when URL policy is active.
-		if (urlPolicyEnabled && (isUpstreamVendorUrl(href) || isUpstreamDocsAction(action))) {
+		// Upstream docs/marketing/community actions: redirect docs if approved, else drop.
+		if (urlPolicyEnabled && (isUpstreamVendorUrl(href) || isUpstreamDocsAction(action) || isUpstreamCommunityLabel(label))) {
+			if (approvedDocs && isUpstreamDocsLabel(label)) {
+				item.href = approvedDocs.url;
+				item.route = approvedDocs.url;
+				item.onclick = () => window.open(approvedDocs.url, "_blank", "noopener");
+				delete item.onClick;
+				out.push(item);
+			}
+			continue;
+		}
+		// Handle bare Docs/Documentation/Support labels without href/action when URL policy is active.
+		if (urlPolicyEnabled && isUpstreamDocsLabel(label) && !href && !action) {
+			if (approvedDocs) {
+				item.href = approvedDocs.url;
+				item.onclick = () => window.open(approvedDocs.url, "_blank", "noopener");
+				out.push(item);
+			}
+			continue;
+		}
+		if (urlPolicyEnabled && isGenericSupportLabel(label) && !href && !action) {
+			if (approvedSupport) {
+				if (hasApprovedSupport) continue;
+				hasApprovedSupport = true;
+				item.label = approvedSupport.label;
+				item.href = approvedSupport.url;
+				item.onclick = () => window.open(approvedSupport.url, "_blank", "noopener");
+				out.push(item);
+			}
 			continue;
 		}
 		// Visibility flags.
@@ -100,7 +143,7 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 		// Recursively filter nested options / submenus (e.g. SidebarHeader Help > ...).
 		if (Array.isArray(item.options)) {
 			item.options = filterDropdownOptions(item.options, config);
-			if (item.group !== undefined && item.options.length === 0) continue;
+			if ((item.group !== undefined || lowerLabel === "help") && item.options.length === 0) continue;
 		}
 		if (Array.isArray(item.submenu)) {
 			item.submenu = filterDropdownOptions(item.submenu, config);
@@ -110,21 +153,34 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 		out.push(item);
 	}
 
+	// Remove leading, trailing, and consecutive separators left behind after filtering.
+	const cleaned = [];
+	const isSep = (x) => Boolean(x && typeof x === "object" && (x.type === "separator" || x.divider === true || x.is_divider === 1));
+	for (const entry of out) {
+		if (isSep(entry)) {
+			if (!cleaned.length || isSep(cleaned[cleaned.length - 1])) continue;
+		}
+		cleaned.push(entry);
+	}
+	while (cleaned.length && isSep(cleaned[cleaned.length - 1])) {
+		cleaned.pop();
+	}
+
 	if (insertSupportAtEnd && approvedSupport && !hasApprovedSupport) {
 		const supportRow = {
 			icon: "life-buoy",
 			label: approvedSupport.label,
 			onclick: () => window.open(approvedSupport.url, "_blank", "noopener"),
 		};
-		const logoutIdx = out.findIndex((i) => String(i && (i.label || i.item_label) || "").trim().toLowerCase() === "logout");
+		const logoutIdx = cleaned.findIndex((i) => String(i && (i.label || i.item_label) || "").trim().toLowerCase() === "logout");
 		if (logoutIdx >= 0) {
-			out.splice(logoutIdx, 0, supportRow);
+			cleaned.splice(logoutIdx, 0, supportRow);
 		} else {
-			out.push(supportRow);
+			cleaned.push(supportRow);
 		}
 	}
 
-	return out;
+	return cleaned;
 }
 
 function patchFrappeDropdown() {
@@ -274,6 +330,9 @@ function scrubRenderedMenus(root, config) {
 		? [root]
 		: root.querySelectorAll("[role='menu'], .dropdown-menu, .es-dropdown-menu");
 	const visibility = config.visibility || {};
+	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
+	const approvedDocs = resolveApprovedDocs(config);
+	const approvedSupport = resolveApprovedSupport(config);
 
 	menus.forEach((menu) => {
 		menu.querySelectorAll("[role='menuitem'], .dropdown-item, li > a, li > button").forEach((item) => {
@@ -290,13 +349,30 @@ function scrubRenderedMenus(root, config) {
 				isUpstreamSupportLabel(aria) ||
 				isUpstreamSupportLabel(title) ||
 				isUpstreamSupportUrl(href) ||
-				isUpstreamSupportAction(onclick);
+				isUpstreamSupportAction(onclick) ||
+				(urlPolicyEnabled && isGenericSupportLabel(text));
 
+			const isDocs =
+				urlPolicyEnabled &&
+				(isUpstreamDocsLabel(text) || isUpstreamDocsAction(onclick) || (isUpstreamDocsLabel(aria) && isUpstreamVendorUrl(href)));
+
+			const isCommunity = urlPolicyEnabled && isUpstreamCommunityLabel(text);
 			const isHiddenAbout = visibility.hide_about_dialog && (lower === "about" || aria === "about" || onclick.includes("show_about"));
 			const isHiddenShortcuts = visibility.hide_keyboard_shortcuts && (lower.includes("keyboard shortcut") || onclick.includes("show_shortcuts"));
 			const isHiddenRelease = visibility.hide_release_notes && (lower.includes("release note") || onclick.includes("change_log"));
 
-			if (isSupport || isHiddenAbout || isHiddenShortcuts || isHiddenRelease) {
+			if (isSupport && approvedSupport) {
+				if (item.tagName === "A") item.setAttribute("href", approvedSupport.url);
+				if (item.dataset) item.dataset.wlChecked = "1";
+				return;
+			}
+			if (isDocs && approvedDocs) {
+				if (item.tagName === "A") item.setAttribute("href", approvedDocs.url);
+				if (item.dataset) item.dataset.wlChecked = "1";
+				return;
+			}
+
+			if (isSupport || isDocs || isCommunity || isHiddenAbout || isHiddenShortcuts || isHiddenRelease) {
 				const li = item.closest("li");
 				if (li && li.children.length === 1) li.remove();
 				else item.remove();
@@ -304,6 +380,20 @@ function scrubRenderedMenus(root, config) {
 			}
 			if (item.dataset) item.dataset.wlChecked = "1";
 		});
+
+		// Clean up leading, trailing, and consecutive separators.
+		const children = Array.from(menu.children || []);
+		const isSep = (el) => {
+			if (!el || el.nodeType !== 1) return false;
+			const cls = String(el.className || "").toLowerCase();
+			return el.tagName === "HR" || (el.getAttribute("role") || "") === "separator" || cls.includes("divider");
+		};
+		for (let i = children.length - 1; i >= 0; i--) {
+			if (!isSep(children[i])) continue;
+			const prev = children[i - 1];
+			const next = children[i + 1];
+			if (!prev || !next || isSep(prev)) children[i].remove();
+		}
 	});
 }
 

@@ -13,6 +13,8 @@ DERIVATIVE_SIZES: dict[str, int] = {
 	"icon": 128,
 	"favicon": 64,
 	"splash": 256,
+	"pwa_192": 192,
+	"pwa_512": 512,
 }
 
 _RASTER_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
@@ -120,6 +122,8 @@ def generate_all_derivatives() -> dict[str, str]:
 		wls = frappe.get_cached_doc("White Label Settings")
 		for field, kind in (
 			("global_logo", "icon"),
+			("global_logo", "pwa_192"),
+			("global_logo", "pwa_512"),
 			("global_favicon", "favicon"),
 			("splash_image", "splash"),
 		):
@@ -127,7 +131,7 @@ def generate_all_derivatives() -> dict[str, str]:
 			if orig:
 				der = get_optimized_asset_url(orig, kind=kind, generate=True)
 				if der and der != orig:
-					generated[f"White Label Settings.{field}"] = der
+					generated[f"White Label Settings.{field}:{kind}"] = der
 	except Exception:
 		pass
 

@@ -585,6 +585,103 @@ class TestAppsEmailManifestAndTextReplacer(unittest.TestCase):
 			"https://cdn.example.com/logo.png",
 		)
 
+	def test_email_strips_standard_via_email_footer_and_preserves_auth_links(self):
+		raw_html = (
+			'<p>Hello, reset your password:</p>'
+			'<a href="https://acme.example/update-password?key=SECRET123">Reset Password</a>'
+			'<table><tr><td class="email-footer-container">'
+			'Sent via <a class="text-muted" href="https://frappe.io/erpnext?source=via_email_footer">ERPNext</a>'
+			'</td></tr></table>'
+			'<p>Customer note: Powered by Acme legal notice © 2026.</p>'
+		)
+		cleaned = wl_email.strip_standard_email_footer(raw_html)
+		self.assertNotIn("via_email_footer", cleaned)
+		self.assertNotIn("frappe.io", cleaned)
+		self.assertIn('href="https://acme.example/update-password?key=SECRET123"', cleaned)
+		self.assertIn("Customer note: Powered by Acme legal notice", cleaned)
+
+		qp_html = '<p>Welcome!</p><a href=3D"https://frappe.io/erpnext?source=3Dvia_email_footer">ERPNext</a>'
+		self.assertNotIn("frappe.io", wl_email.strip_standard_email_footer(qp_html))
+
+		plain = "Hi there,\nReset link: https://acme.example/update-password?key=ABC\nSent via\nERPNext\n"
+		plain_cleaned = wl_email.strip_standard_email_footer(plain)
+		self.assertIn("https://acme.example/update-password?key=ABC", plain_cleaned)
+		self.assertNotIn("Sent via", plain_cleaned)
+		self.assertNotIn("ERPNext", plain_cleaned)
+
+	def test_email_queue_hook_strips_footer_without_altering_reset_link(self):
+		import re
+		doc = types.SimpleNamespace(
+			message=(
+				'<p>Reset</p><a href="https://acme.example/update-password?key=K1">Click</a>'
+				'<div>Sent via <a href="https://frappe.io/erpnext?source=via_email_footer">ERPNext</a></div>'
+			),
+			sender="ERPNext <noreply@acme.example>",
+			subject="Password Reset",
+		)
+		frappe.local._white_label_rules = [(re.compile(r"\bERPNext\b"), "Acme")]
+		try:
+			with patch.object(wl_email, "_enabled", return_value=True), patch.object(wl_email, "_strip_footer_enabled", return_value=True):
+				wl_email.apply_to_email_queue(doc)
+		finally:
+			if hasattr(frappe.local, "_white_label_rules"):
+				delattr(frappe.local, "_white_label_rules")
+		self.assertNotIn("via_email_footer", doc.message)
+		self.assertIn("key=K1", doc.message)
+		self.assertEqual(doc.sender, "Acme <noreply@acme.example>")
+
+	def test_manifest_url_encodes_spaces_and_uses_pwa_sizes(self):
+		settings = types.SimpleNamespace(
+			enabled=1,
+			pwa_manifest_enabled=1,
+			brand_name="Acme Suite",
+			global_logo="/files/App icon.png",
+			global_favicon=None,
+			theme_enabled=1,
+			primary_color="#112233",
+			background_color="#fafafa",
+		)
+		with patch.object(frappe, "get_cached_doc", return_value=settings), patch.object(
+			wl_manifest, "get_optimized_asset_url", side_effect=lambda u, kind="icon", generate=False: f"/files/wl-cache/abc-192.png" if kind == "pwa_192" else f"/files/wl-cache/abc-512.png"
+		):
+			payload = wl_manifest._build_manifest_payload()
+		self.assertEqual(payload["name"], "Acme Suite")
+		self.assertEqual(payload["theme_color"], "#112233")
+		self.assertEqual(payload["background_color"], "#fafafa")
+		self.assertEqual(payload["icons"][0]["src"], "/files/wl-cache/abc-192.png")
+		self.assertEqual(payload["icons"][0]["sizes"], "192x192")
+		self.assertEqual(payload["icons"][1]["src"], "/files/wl-cache/abc-512.png")
+		self.assertEqual(payload["icons"][1]["sizes"], "512x512")
+
+		# Fallback when no derivative exists must still percent-encode spaces.
+		with patch.object(frappe, "get_cached_doc", return_value=settings), patch.object(
+			wl_manifest, "get_optimized_asset_url", return_value=None
+		):
+			payload_raw = wl_manifest._build_manifest_payload()
+		self.assertEqual(payload_raw["icons"][0]["src"], "/files/App%20icon.png")
+		self.assertNotIn(" ", payload_raw["icons"][0]["src"])
+
+	def test_reusable_defaults_have_no_hardcoded_bizsmith(self):
+		self.assertNotIn("bizsmith", assets.DEFAULT_BRAND_NAME.lower())
+		self.assertEqual(assets.get_support_menu_label(None), "Support")
+		self.assertEqual(assets.get_support_menu_label("Acme"), "Acme Support")
+
+	def test_boot_navbar_redirects_docs_and_support_when_approved_urls_set(self):
+		payload = _sample_payload()
+		payload["support_url"] = "https://support.acme.example"
+		payload["support_menu_label"] = "Acme Support"
+		payload["docs_url"] = "https://docs.acme.example"
+		items = [
+			{"item_label": "Documentation", "route": "https://docs.frappe.io", "is_standard": 1},
+			{"item_label": "Frappe Support", "route": "https://frappe.io/support", "is_standard": 1},
+			{"item_label": "Keyboard Shortcuts", "action": "frappe.ui.toolbar.show_shortcuts()", "is_standard": 1},
+		]
+		out = boot.filter_navbar_dropdown(items, payload, is_help_menu=True)
+		by_label = {r["item_label"]: r for r in out}
+		self.assertEqual(by_label["Documentation"]["route"], "https://docs.acme.example")
+		self.assertEqual(by_label["Acme Support"]["route"], "https://support.acme.example")
+		self.assertIn("Keyboard Shortcuts", by_label)
+
 
 if __name__ == "__main__":
 	unittest.main()

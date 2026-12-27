@@ -5,17 +5,23 @@ import frappe
 from white_label.api.apps import sync_installed_apps
 from white_label.boot import clear_cache
 
-# Keep defaults conservative: never replace vendor domains with empty strings
-# (which leaves broken sentences/URLs), and keep BizSmith capitalization exact.
-DEFAULT_TEXT_REPLACEMENTS: list[dict] = [
-	{"find": "Frappe Framework", "replace": "BizSmith", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe Helpdesk", "replace": "Helpdesk", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe CRM", "replace": "CRM", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe HR", "replace": "HR", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe Cloud", "replace": "BizSmith Cloud", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "Frappe Technologies", "replace": "BizSmith", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
-	{"find": "ERPNext", "replace": "BizSmith", "whole_word": 1, "case_sensitive": 1, "enabled": 1},
-]
+# Keep defaults conservative and customer-agnostic: never hardcode a specific
+# tenant brand name or replace vendor domains with empty strings.
+def _default_text_replacements(brand_name: str | None) -> list[dict]:
+	brand = (brand_name or "").strip()
+	rows: list[dict] = [
+		{"find": "Frappe Helpdesk", "replace": "Helpdesk", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+		{"find": "Frappe CRM", "replace": "CRM", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+		{"find": "Frappe HR", "replace": "HR", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+	]
+	if brand:
+		rows.extend([
+			{"find": "Frappe Framework", "replace": brand, "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+			{"find": "Frappe Cloud", "replace": f"{brand} Cloud", "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+			{"find": "Frappe Technologies", "replace": brand, "whole_word": 0, "case_sensitive": 1, "enabled": 1},
+			{"find": "ERPNext", "replace": brand, "whole_word": 1, "case_sensitive": 1, "enabled": 1},
+		])
+	return rows
 
 DEFAULT_BLOCKED_URLS: list[dict] = [
 	{"pattern": "frappe.io", "match_type": "host", "action": "remove", "enabled": 1, "label": "Frappe homepage / support"},
@@ -72,7 +78,7 @@ def _seed_settings() -> None:
 	settings = frappe.get_doc("White Label Settings")
 
 	if not settings.global_text_replacements:
-		for row in DEFAULT_TEXT_REPLACEMENTS:
+		for row in _default_text_replacements(getattr(settings, "brand_name", None)):
 			settings.append("global_text_replacements", row)
 
 	if not settings.blocked_url_patterns:

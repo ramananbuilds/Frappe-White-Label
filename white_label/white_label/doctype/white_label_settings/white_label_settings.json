@@ -13,6 +13,7 @@
   "tagline",
   "support_email",
   "support_url",
+  "docs_url",
   "section_global_assets",
   "global_logo",
   "global_favicon",
@@ -125,7 +126,14 @@
   {
    "fieldname": "support_url",
    "fieldtype": "Data",
-   "label": "Support URL"
+   "label": "Support URL",
+   "description": "Approved custom support URL. When empty and URL Policy is enabled, upstream Support links are hidden."
+  },
+  {
+   "fieldname": "docs_url",
+   "fieldtype": "Data",
+   "label": "Documentation URL",
+   "description": "Approved custom documentation URL. When empty and URL Policy is enabled, upstream Docs/Documentation links are hidden."
   },
   {
    "fieldname": "section_global_assets",

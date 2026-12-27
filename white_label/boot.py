@@ -97,6 +97,7 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 	"""
 	visibility = payload.get("visibility") or {}
 	approved_support_url = payload.get("support_url")
+	approved_docs_url = payload.get("docs_url")
 	support_label = payload.get("support_menu_label")
 	url_policy_enabled = (payload.get("url_policy") or {}).get("enabled", True)
 
@@ -131,10 +132,22 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 			route = _safe_str(row.get("route"))
 
 			if is_upstream_support_item(row):
-				continue
+				if approved_support_url:
+					row["route"] = approved_support_url
+					row["item_label"] = support_label or "Support"
+					row["action"] = ""
+					if has_approved_support:
+						continue
+					has_approved_support = True
+				else:
+					continue
 
-			if url_policy_enabled and row.get("is_standard") and is_upstream_docs_or_marketing_item(row):
-				continue
+			if url_policy_enabled and is_upstream_docs_or_marketing_item(row):
+				if approved_docs_url and label in ("documentation", "docs"):
+					row["route"] = approved_docs_url
+					row["action"] = ""
+				else:
+					continue
 
 			if visibility.get("hide_about_dialog") and ("show_about" in action or label == "about"):
 				continue

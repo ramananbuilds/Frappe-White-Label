@@ -25,6 +25,8 @@ class WhiteLabelSettings(Document):
 
 			for field, kind in (
 				("global_logo", "icon"),
+				("global_logo", "pwa_192"),
+				("global_logo", "pwa_512"),
 				("global_favicon", "favicon"),
 				("splash_image", "splash"),
 			):
@@ -119,6 +121,7 @@ class WhiteLabelSettings(Document):
 	def as_payload(self) -> dict:
 		"""Compact dict shipped to the client via bootinfo and public branding API."""
 		approved_support_url = resolve_approved_support_url(self.support_url)
+		approved_docs_url = resolve_approved_support_url(getattr(self, "docs_url", None))
 		support_menu_label = get_support_menu_label(self.brand_name) if approved_support_url else None
 
 		return {
@@ -127,6 +130,7 @@ class WhiteLabelSettings(Document):
 			"tagline": self.tagline or None,
 			"support_email": self.support_email or None,
 			"support_url": approved_support_url,
+			"docs_url": approved_docs_url,
 			"support_menu_label": support_menu_label,
 			"assets": {
 				"logo": safe_public_asset_url(self.global_logo),

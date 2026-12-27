@@ -9,7 +9,10 @@
 import {
 	FALLBACK_LOGO,
 	ensureStyleTag,
+	isGenericSupportLabel,
+	isUpstreamCommunityLabel,
 	isUpstreamDocsAction,
+	isUpstreamDocsLabel,
 	isUpstreamSupportLabel,
 	isUpstreamSupportUrl,
 	isUpstreamVendorUrl,
@@ -17,12 +20,15 @@ import {
 	isVisibilityHidden,
 	removeWlStyles,
 	resolveAppLogo,
+	resolveApprovedDocs,
+	resolveApprovedSupport,
 	resolveLogoForSrc,
 	swapInlineBrandSvg,
 } from "./logo_map";
 
 let spaObserver = null;
 let currentSpaContext = null;
+let spaClickBound = false;
 
 function hideBySelectors(selectors, label) {
 	if (!selectors || !selectors.length) {
@@ -112,36 +118,123 @@ function applySpaBrandLogos(config, appName, appCfg) {
 	});
 }
 
+function pruneMenuSeparators(menu) {
+	if (!menu || !menu.querySelectorAll) return;
+	const items = Array.from(menu.children || []).filter((el) => {
+		if (!el || el.nodeType !== 1) return false;
+		if (el.getAttribute("aria-hidden") === "true") return false;
+		if (el.style && el.style.display === "none") return false;
+		return true;
+	});
+	const isSep = (el) => {
+		const role = (el.getAttribute("role") || "").toLowerCase();
+		const cls = String(el.className || "").toLowerCase();
+		return role === "separator" || el.tagName === "HR" || cls.includes("divider") || cls.includes("separator");
+	};
+	for (let i = 0; i < items.length; i++) {
+		const el = items[i];
+		if (!isSep(el)) continue;
+		const prev = items[i - 1];
+		const next = items[i + 1];
+		if (!prev || !next || isSep(prev)) {
+			el.style.setProperty("display", "none", "important");
+			el.setAttribute("aria-hidden", "true");
+		}
+	}
+}
+
+function bindSpaMenuClickInterceptor() {
+	if (spaClickBound || typeof document === "undefined") return;
+	document.addEventListener(
+		"click",
+		(e) => {
+			const ctx = currentSpaContext;
+			if (!ctx || !ctx.config || !ctx.config.enabled) return;
+			const urlPolicyEnabled = (ctx.config.url_policy || {}).enabled !== false;
+			if (!urlPolicyEnabled) return;
+			const target = e.target && e.target.closest && e.target.closest("[role='menuitem'], a, button");
+			if (!target) return;
+			const inMenu = target.closest("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu");
+			if (!inMenu) return;
+			const label = (target.textContent || "").trim();
+			const approvedDocs = resolveApprovedDocs(ctx.config);
+			const approvedSupport = resolveApprovedSupport(ctx.config);
+			if (isUpstreamDocsLabel(label) && approvedDocs) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				window.open(approvedDocs.url, "_blank", "noopener");
+			} else if (isGenericSupportLabel(label) && approvedSupport) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				window.open(approvedSupport.url, "_blank", "noopener");
+			}
+		},
+		true
+	);
+	spaClickBound = true;
+}
+
 function scrubSpaMenus(root, config, appCfg) {
 	if (!root || root.nodeType !== 1) return;
 	const hideAbout = isVisibilityHidden(config, appCfg, "about");
 	const hideHelp = isVisibilityHidden(config, appCfg, "help");
 	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
+	const approvedDocs = resolveApprovedDocs(config);
+	const approvedSupport = resolveApprovedSupport(config);
 
 	const menus = root.matches && root.matches("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu")
 		? [root]
 		: root.querySelectorAll("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu");
 
 	menus.forEach((menu) => {
+		const isHelpSubmenu = menu.getAttribute("data-wl-help-submenu") === "1";
+		let visibleNonHelpItems = 0;
+
 		menu.querySelectorAll("[role='menuitem'], a[href], button").forEach((item) => {
 			const text = (item.textContent || "").trim();
 			const lower = text.toLowerCase();
 			const href = item.getAttribute("href") || "";
 			const aria = (item.getAttribute("aria-label") || "").trim().toLowerCase();
 
-			const isSupport = isUpstreamSupportLabel(text) || isUpstreamSupportLabel(aria) || isUpstreamSupportUrl(href);
-			const isUpstreamCloud = lower === "frappe cloud" || lower === "login to frappe cloud";
-			const isUpstreamDocs = urlPolicyEnabled && ((lower === "documentation" && isUpstreamVendorUrl(href)) || isUpstreamDocsAction(href));
+			const isSupport = isUpstreamSupportLabel(text) || isUpstreamSupportLabel(aria) || isUpstreamSupportUrl(href) || (urlPolicyEnabled && isGenericSupportLabel(text));
+			const isUpstreamCloud = urlPolicyEnabled && isUpstreamCommunityLabel(text);
+			const isDocsLabel = isUpstreamDocsLabel(text) || isUpstreamDocsLabel(aria);
+			const isUpstreamDocs = urlPolicyEnabled && ((isDocsLabel && !approvedDocs) || (isDocsLabel && isUpstreamVendorUrl(href)) || isUpstreamDocsAction(href));
 			const isHiddenAbout = hideAbout && (lower === "about" || aria === "about");
-			const isHiddenHelp = hideHelp && (lower === "help" || aria === "help");
+			// For CRM/Helpdesk Vue dropdowns, Help only contains Docs/Documentation/Support.
+			// When both approved URLs are absent and URL policy is enabled, hide the parent Help trigger too.
+			const isEmptyHelpParent = lower === "help" && urlPolicyEnabled && !approvedDocs && !approvedSupport;
+			const isHiddenHelp = (hideHelp && (lower === "help" || aria === "help")) || isEmptyHelpParent;
 
-			if (isSupport || isUpstreamCloud || isUpstreamDocs || isHiddenAbout || isHiddenHelp) {
+			if (isSupport && approvedSupport && !isUpstreamSupportUrl(href)) {
+				// Keep visible — click interceptor opens approvedSupport.url.
+				if (item.dataset) item.dataset.wlCustomSupport = "1";
+				visibleNonHelpItems += 1;
+				return;
+			}
+			if (isDocsLabel && approvedDocs) {
+				if (item.dataset) item.dataset.wlCustomDocs = "1";
+				visibleNonHelpItems += 1;
+				return;
+			}
+
+			if ((isSupport && !approvedSupport) || isUpstreamCloud || isUpstreamDocs || isHiddenAbout || isHiddenHelp) {
 				const row = item.closest("[role='menuitem']") || item;
 				row.style.setProperty("display", "none", "important");
 				row.setAttribute("aria-hidden", "true");
 				row.setAttribute("tabindex", "-1");
+				return;
+			}
+
+			if (lower !== "help") {
+				visibleNonHelpItems += 1;
 			}
 		});
+
+		if (isHelpSubmenu && visibleNonHelpItems === 0) {
+			menu.style.setProperty("display", "none", "important");
+		}
+		pruneMenuSeparators(menu);
 	});
 
 	// Hide explicit upstream promo/onboarding elements only (never customer records).
@@ -229,6 +322,7 @@ export function installSpaOverrides(config, spaPrefix) {
 		});
 	}
 
+	bindSpaMenuClickInterceptor();
 	applySpaBrandLogos(config, appName, appCfg);
 	scrubSpaMenus(document.body, config, appCfg);
 
