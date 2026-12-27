@@ -29,7 +29,7 @@ After deployment `5fd1cba8ac1a9d10f69f3d4514dc491355ce3b95` / `f70c33aaf3fb08e27
 - **Fix**:
   - Set `webserver_host="backend"` and `webserver_port=8000` in `common_site_config.json` (and added to `configurator` command in compose).
   - Set `TRUST_UPSTREAM_FORWARDED_PROTO=on` on `frontend`.
-  - Added scoped Traefik middleware `1-kvnlumtklh4gu6hlm38qc4by-xfp` setting `X-Forwarded-Proto=https` on router `http-1-kvnlumtklh4gu6hlm38qc4by-frontend-aca3` (`bizsmith.studiolite.in`).
+  - Added scoped Traefik middleware `<xfp-middleware>` setting `X-Forwarded-Proto=https` on the HTTP router (`bizsmith.studiolite.in`); persisted reusable copy at `/data/coolify/proxy/dynamic/bizsmith-socketio.yml`.
 - **Verification**: `websocket` container is `running (healthy)` listening on `ws://0.0.0.0:9000`; live authenticated Playwright recorded **28/28 `/socket.io/` responses returning HTTP 200**.
 - **Durability note**: Mirror `TRUST_UPSTREAM_FORWARDED_PROTO=on`, `webserver_host`/`webserver_port`, and the `X-Forwarded-Proto=https` middleware in Coolify's UI compose definition so UI-triggered redeploys preserve them.
 
