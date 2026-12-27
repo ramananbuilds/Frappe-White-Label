@@ -62,7 +62,10 @@ def after_response(response=None, request=None):
 		app_name, app_cfg, spa = match
 		_inject_spa_response(response, config, app_name, app_cfg, spa)
 	except Exception:
-		frappe.log_error(title="white_label.middleware.after_response failed")
+		try:
+			frappe.log_error(title="white_label.middleware.after_response failed")
+		except Exception:
+			pass
 
 
 def _should_process(response) -> bool:

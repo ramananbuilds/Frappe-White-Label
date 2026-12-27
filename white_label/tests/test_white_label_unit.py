@@ -311,7 +311,11 @@ class TestMiddleware(unittest.TestCase):
 			'</head><body><div id="app"></div></body></html>'
 		)
 		res = FakeResponse(html_body)
-		with patch.object(middleware, "_get_bootinfo_payload", return_value=_sample_payload()):
+		with patch.object(middleware, "_get_bootinfo_payload", return_value=_sample_payload()), \
+			patch.object(middleware, "_resolve_bundled_asset", side_effect=lambda name: {
+				"white_label_spa.bundle.js": "/assets/white_label/dist/js/white_label_spa.bundle.ABC123.js",
+				"white_label.bundle.css": "/assets/white_label/dist/css/white_label.bundle.DEF456.css",
+			}.get(name)):
 			middleware.after_response(response=res, request=FakeRequest("/crm/leads"))
 		out = res.get_data(as_text=True)
 		self.assertIn("<title>BizSmith CRM</title>", out)
