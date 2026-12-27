@@ -47,6 +47,9 @@ export function getMergedTextReplacements(config) {
 		addRule({ find: "Frappe Framework", replace: config.brand_name, case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "Frappe Technologies", replace: config.brand_name, case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "Frappe Cloud", replace: `${config.brand_name} Cloud`, case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe HR", replace: "HR", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe CRM", replace: "CRM", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Helpdesk", replace: "Helpdesk", case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "ERPNext", replace: config.brand_name, case_sensitive: true, whole_word: true, is_regex: false });
 	}
 	return rules;

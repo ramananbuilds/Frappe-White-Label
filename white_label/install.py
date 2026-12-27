@@ -41,7 +41,17 @@ def after_install() -> None:
 
 def after_migrate() -> None:
 	sync_installed_apps()
+	_sync_navbar_logo()
 	clear_cache()
+
+
+def _sync_navbar_logo() -> None:
+	try:
+		s = frappe.get_doc("White Label Settings")
+		if hasattr(s, "_sync_navbar_app_logo"):
+			s._sync_navbar_app_logo()
+	except Exception:
+		pass
 
 
 def before_uninstall() -> None:

@@ -229,6 +229,15 @@ def is_upstream_docs_or_marketing_item(item: dict | None) -> bool:
 	return False
 
 
+def normalize_logo_url(value) -> str:
+	"""Safely normalize an app_logo_url that may be str, list, tuple, or None."""
+	if not value:
+		return ""
+	if isinstance(value, (list, tuple)):
+		return str(value[0] or "").strip() if value else ""
+	return str(value).strip()
+
+
 def sanitize_css_block(css: str | None) -> str:
 	"""Prevent premature </style> tag breakout in inline style injection."""
 	if not css:

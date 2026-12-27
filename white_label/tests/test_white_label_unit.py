@@ -301,6 +301,72 @@ class TestBootAndWebsiteContext(unittest.TestCase):
 		self.assertEqual(bootinfo.app_data[0]["app_logo_url"], "/files/erp-icon.png")
 		self.assertEqual(bootinfo.app_data[1]["app_title"], "BizSmith CRM")
 
+	def test_extend_bootinfo_handles_none_and_list_app_logo_url_and_doc_navbar(self):
+		"""Regression test for the exact Frappe v16.68.0 prod crash (5fd1cba):
+		- telephony/agency_core ship app_logo_url=None
+		- white_label ships app_logo_url=[list]
+		- bootinfo.navbar_settings is a NavbarSettings Document, not a dict
+		"""
+		class FakeNavbarDoc:
+			def as_dict(self):
+				return {
+					"app_logo": None,
+					"help_dropdown": [
+						{"item_label": "About", "action": "frappe.ui.toolbar.show_about()", "is_standard": 1},
+						{"item_label": "System Health", "route": "/desk/system-health-report", "is_standard": 1},
+						{"item_label": "Frappe Support", "route": "https://frappe.io/support", "is_standard": 1},
+					],
+					"settings_dropdown": [],
+				}
+
+		bootinfo = types.SimpleNamespace(
+			app_data=[
+				{"app_name": "frappe", "app_title": "Framework", "app_logo_url": "/assets/frappe/images/frappe-framework-logo.svg"},
+				{"app_name": "erpnext", "app_title": "ERPNext", "app_logo_url": "/assets/erpnext/images/erpnext-logo.svg"},
+				{"app_name": "telephony", "app_title": "Telephony", "app_logo_url": None},
+				{"app_name": "agency_core", "app_title": "Agency Core", "app_logo_url": None},
+				{"app_name": "white_label", "app_title": "White Label", "app_logo_url": ["/assets/white_label/images/white-label-logo.svg"]},
+			],
+			apps_data={"apps": [{"name": "erpnext", "title": "ERPNext", "logo": "/assets/erpnext/images/erpnext-logo.svg"}]},
+			navbar_settings=FakeNavbarDoc(),
+		)
+		with patch.object(boot, "_get_bootinfo_payload", return_value=_sample_payload()):
+			boot.extend_bootinfo(bootinfo)
+		self.assertTrue(bootinfo.white_label["enabled"])
+		self.assertEqual(bootinfo.app_data[0]["app_logo_url"], "/files/desk-icon.png")
+		self.assertEqual(bootinfo.app_data[1]["app_logo_url"], "/files/erp-icon.png")
+		self.assertEqual(bootinfo.app_data[4]["app_logo_url"], "/assets/white_label/images/white-label-logo.svg")
+		self.assertEqual(bootinfo.apps_data["apps"][0]["logo"], "/files/erp-icon.png")
+		self.assertEqual(bootinfo.navbar_settings["app_logo"], "/files/bizsmith-logo.svg")
+		self.assertEqual(
+			[r["item_label"] for r in bootinfo.navbar_settings["help_dropdown"]],
+			["System Health"],
+		)
+
+	def test_manifest_page_renderer_serves_json_200(self):
+		settings = types.SimpleNamespace(
+			enabled=1,
+			pwa_manifest_enabled=1,
+			brand_name="BizSmith",
+			global_logo="/files/bizsmith-logo.svg",
+			global_favicon="/files/bizsmith-logo.svg",
+			theme_enabled=1,
+			primary_color="#1E293B",
+			background_color="#ffffff",
+		)
+		renderer = wl_manifest.ManifestPageRenderer("manifest.json")
+		self.assertTrue(renderer.can_render())
+		self.assertFalse(wl_manifest.ManifestPageRenderer("about").can_render())
+		with patch.object(frappe, "get_cached_doc", return_value=settings):
+			resp = renderer.render()
+		self.assertEqual(resp.status_code, 200)
+		self.assertEqual(resp.mimetype, "application/manifest+json")
+		data = json.loads(resp.get_data(as_text=True))
+		self.assertEqual(data["name"], "BizSmith")
+		self.assertEqual(data["start_url"], "/desk")
+		self.assertEqual(data["scope"], "/")
+		self.assertEqual(data["theme_color"], "#1E293B")
+
 
 class TestMiddleware(unittest.TestCase):
 	def test_injects_manifest_bundle_and_rewrites_title_and_favicon(self):
