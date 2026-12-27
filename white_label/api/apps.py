@@ -4,7 +4,7 @@ import frappe
 
 from white_label.boot import _get_bootinfo_payload, clear_cache
 from white_label.spa_defaults import get_defaults as get_spa_defaults
-from white_label.utils.assets import DEFAULT_FALLBACK_LOGO, safe_public_asset_url
+from white_label.utils.assets import DEFAULT_FALLBACK_LOGO, normalize_logo_url, safe_public_asset_url
 
 
 def get_app_meta(app: str) -> dict:
@@ -51,24 +51,28 @@ def get_apps() -> list[dict]:
 		if not isinstance(item, dict):
 			branded.append(item)
 			continue
-		app_name = item.get("name")
-		cfg = apps_cfg.get(app_name) if app_name else None
-		entry = dict(item)
-		if cfg and cfg.get("is_active"):
-			if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
-				continue
-			if cfg.get("custom_title"):
-				entry["title"] = cfg["custom_title"]
-			custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-			entry["logo"] = custom_logo or global_logo
-			if cfg.get("custom_home_route"):
-				entry["route"] = cfg["custom_home_route"]
-		else:
-			# Replace bare vendor logos with global/neutral fallback when enabled.
-			raw_logo = str(entry.get("logo") or "")
-			if not raw_logo or raw_logo.startswith(("/assets/frappe/", "/assets/erpnext/", "/assets/hrms/", "/assets/crm/images/logo", "/assets/helpdesk/desk/")):
-				entry["logo"] = global_logo
-		branded.append(entry)
+		try:
+			app_name = item.get("name")
+			cfg = apps_cfg.get(app_name) if isinstance(app_name, str) and app_name else None
+			entry = dict(item)
+			if isinstance(cfg, dict) and cfg.get("is_active"):
+				if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
+					continue
+				if cfg.get("custom_title"):
+					entry["title"] = cfg["custom_title"]
+				custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
+				entry["logo"] = custom_logo or global_logo
+				if cfg.get("custom_home_route"):
+					entry["route"] = cfg["custom_home_route"]
+			else:
+				raw_logo = normalize_logo_url(entry.get("logo"))
+				if not raw_logo or raw_logo.startswith(("/assets/frappe/", "/assets/erpnext/", "/assets/hrms/", "/assets/crm/images/logo", "/assets/helpdesk/desk/")):
+					entry["logo"] = global_logo
+				elif not isinstance(entry.get("logo"), str):
+					entry["logo"] = raw_logo
+			branded.append(entry)
+		except Exception:
+			branded.append(item)
 
 	return branded
 

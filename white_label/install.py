@@ -41,8 +41,18 @@ def after_install() -> None:
 
 def after_migrate() -> None:
 	sync_installed_apps()
+	_generate_asset_derivatives()
 	_sync_navbar_logo()
 	clear_cache()
+
+
+def _generate_asset_derivatives() -> None:
+	try:
+		from white_label.utils.image_optimize import generate_all_derivatives
+
+		generate_all_derivatives()
+	except Exception:
+		pass
 
 
 def _sync_navbar_logo() -> None:
