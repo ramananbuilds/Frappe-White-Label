@@ -7,9 +7,9 @@ app_license = "mit"
 app_logo_url = "/assets/white_label/images/white-label-logo.svg"
 
 # Assets
-app_include_js = ["white_label.bundle.js"]
+app_include_js = ["white_label.bundle.js", "white_label/js/fix-spa-logos.js"]
 app_include_css = ["white_label.bundle.css"]
-web_include_js = ["white_label_web.bundle.js"]
+web_include_js = ["white_label_web.bundle.js", "white_label/js/fix-spa-logos.js"]
 web_include_css = ["white_label.bundle.css"]
 
 # Boot
