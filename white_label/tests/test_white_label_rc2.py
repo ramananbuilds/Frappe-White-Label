@@ -139,6 +139,36 @@ class TestTenantPwaManifests(unittest.TestCase):
 		self.assertNotIn("/assets/crm/manifest.webmanifest", out)
 		self.assertNotIn("/assets/crm/dup.webmanifest", out)
 
+	def test_manifest_link_rewriter_skips_comments_scripts_styles_templates_escaped(self):
+		# Exact independent reviewer reproduction + script/style/template/escaped HTML!
+		html_in = (
+			"<html><head>\n"
+			'<!-- <link rel="manifest" href="old"> -->\n'
+			'<link href="current" rel="manifest">\n'
+			'<script>const example = \'<link rel="manifest" href="js-fake">\';</script>\n'
+			'<style>/* <link rel="manifest" href="css-fake"> */</style>\n'
+			'<template><link rel="manifest" href="tpl-fake"></template>\n'
+			"</head><body>\n"
+			"<pre>&lt;link rel=&quot;manifest&quot; href=&quot;escaped&quot;&gt;</pre>\n"
+			"</body></html>"
+		)
+		out = middleware._rewrite_manifest_links(html_in, "/wl-manifest-crm.json")
+		# Comment, JS string, style, template, and escaped example MUST remain verbatim!
+		self.assertIn('<!-- <link rel="manifest" href="old"> -->', out)
+		self.assertIn("const example = '<link rel=\"manifest\" href=\"js-fake\">';", out)
+		self.assertIn('/* <link rel="manifest" href="css-fake"> */', out)
+		self.assertIn('<template><link rel="manifest" href="tpl-fake"></template>', out)
+		self.assertIn("&lt;link rel=&quot;manifest&quot; href=&quot;escaped&quot;&gt;", out)
+		# Active manifest MUST be replaced cleanly with EXACTLY ONE branded link!
+		self.assertIn('<link rel="manifest" href="/wl-manifest-crm.json">', out)
+		self.assertNotIn('<link href="current" rel="manifest">', out)
+
+	def test_manifest_link_rewriter_comment_only_inserts_active_link(self):
+		html_in = '<head>\n<!-- <link rel="manifest" href="old"> -->\n</head>'
+		out = middleware._rewrite_manifest_links(html_in, "/wl-manifest-helpdesk.json")
+		self.assertIn('<!-- <link rel="manifest" href="old"> -->', out)
+		self.assertIn('<link rel="manifest" href="/wl-manifest-helpdesk.json">\n</head>', out)
+
 	def test_middleware_respects_disabled_wl_and_per_app_opt_out(self):
 		html_in = '<html><head><link href="/assets/crm/frontend/manifest.webmanifest" rel="manifest"></head><body></body></html>'
 		# Global disabled

@@ -45,9 +45,15 @@ _MASK_ICON_RE = re.compile(
 	r'(<link\b[^>]*\brel=["\']mask-icon["\'][^>]*\bhref=["\'])[^"\']*(["\'][^>]*>)',
 	re.IGNORECASE,
 )
-_LINK_TAG_RE = re.compile(r"<link\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>", re.IGNORECASE | re.DOTALL)
 _ATTR_RE = re.compile(r'([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))')
 _TENANT_MANIFEST_APPS = frozenset({"crm", "helpdesk", "hrms", "wiki"})
+_RAW_TEXT_TAGS = frozenset({"script", "style", "template"})
+_HTML_TOKEN_RE = re.compile(
+	r"(?P<comment><!--.*?-->)"
+	r"|(?P<raw><(?P<raw_tag>script|style|template)\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>.*?</(?P=raw_tag)\s*>)"
+	r"|(?P<link><link\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>)",
+	re.IGNORECASE | re.DOTALL,
+)
 
 
 def _is_manifest_link_tag(tag_html: str) -> bool:
@@ -55,7 +61,7 @@ def _is_manifest_link_tag(tag_html: str) -> bool:
 		name = m.group(1).lower()
 		if name != "rel":
 			continue
-		val = (m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4) or ""))
+		val = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4) or "")
 		tokens = {tok.strip().lower() for tok in val.split() if tok.strip()}
 		if "manifest" in tokens:
 			return True
@@ -63,25 +69,39 @@ def _is_manifest_link_tag(tag_html: str) -> bool:
 
 
 def _rewrite_manifest_links(body: str, manifest_href: str) -> str:
-	"""Collapse all existing <link rel='manifest'> tags into EXACTLY ONE branded link.
+	"""Collapse all active HTML <link rel='manifest'> tags into EXACTLY ONE branded link.
 
-	Handles reversed attribute order, single/double quotes, whitespace/newlines,
-	extra attributes (crossorigin/id/type), and duplicate manifest declarations.
+	Skips HTML comments (<!-- ... -->), <script>, <style>, and <template> blocks,
+	as well as escaped HTML entities (&lt;link ...&gt;). Handles reversed attribute
+	order, single/double quotes, whitespace/newlines, extra attributes, and duplicates.
 	"""
 	new_tag = f'<link rel="manifest" href="{html.escape(manifest_href, quote=True)}">'
 	replaced = False
+	out_parts: list[str] = []
+	pos = 0
 
-	def _sub(match):
-		nonlocal replaced
-		tag = match.group(0)
-		if not _is_manifest_link_tag(tag):
-			return tag
-		if not replaced:
-			replaced = True
-			return new_tag
-		return ""
+	for m in _HTML_TOKEN_RE.finditer(body):
+		start, end = m.span()
+		if start > pos:
+			out_parts.append(body[pos:start])
+		if m.group("link") is not None:
+			tag = m.group("link")
+			if _is_manifest_link_tag(tag):
+				if not replaced:
+					out_parts.append(new_tag)
+					replaced = True
+				# Drop duplicate active manifest tags.
+			else:
+				out_parts.append(tag)
+		else:
+			# Preserve comments, script, style, and template blocks verbatim!
+			out_parts.append(m.group(0))
+		pos = end
 
-	updated = _LINK_TAG_RE.sub(_sub, body)
+	if pos < len(body):
+		out_parts.append(body[pos:])
+
+	updated = "".join(out_parts)
 	if not replaced:
 		if "</head>" in updated:
 			updated = updated.replace("</head>", f"{new_tag}\n</head>", 1)
