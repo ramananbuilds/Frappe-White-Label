@@ -677,7 +677,7 @@ class TestAppsEmailManifestAndTextReplacer(unittest.TestCase):
 			background_color="#fafafa",
 		)
 		with patch.object(frappe, "get_cached_doc", return_value=settings), patch.object(
-			wl_manifest, "get_optimized_asset_url", side_effect=lambda u, kind="icon", generate=False: f"/files/wl-cache/abc-192.png" if kind == "pwa_192" else f"/files/wl-cache/abc-512.png"
+			wl_manifest, "get_optimized_asset_url", side_effect=lambda u, kind="icon", generate=False: "/files/wl-cache/abc-192.png" if kind == "pwa_192" else "/files/wl-cache/abc-512.png"
 		):
 			payload = wl_manifest._build_manifest_payload()
 		self.assertEqual(payload["name"], "Acme Suite")

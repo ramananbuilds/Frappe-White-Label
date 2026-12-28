@@ -27,7 +27,7 @@ class TestAppsSync(unittest.TestCase):
 		self.assertTrue(installed.issubset(rows), f"missing rows for: {installed - rows}")
 
 	def test_sync_is_idempotent(self):
-		r1 = sync_installed_apps()
+		sync_installed_apps()
 		r2 = sync_installed_apps()
 		self.assertEqual(r2["created"], [])  # nothing new the second time
 
