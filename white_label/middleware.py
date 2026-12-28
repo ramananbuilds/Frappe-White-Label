@@ -45,6 +45,71 @@ _MASK_ICON_RE = re.compile(
 	r'(<link\b[^>]*\brel=["\']mask-icon["\'][^>]*\bhref=["\'])[^"\']*(["\'][^>]*>)',
 	re.IGNORECASE,
 )
+_ATTR_RE = re.compile(r'([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))')
+_TENANT_MANIFEST_APPS = frozenset({"crm", "helpdesk", "hrms", "wiki"})
+_RAW_TEXT_TAGS = frozenset({"script", "style", "template"})
+_HTML_TOKEN_RE = re.compile(
+	r"(?P<comment><!--.*?-->)"
+	r"|(?P<raw><(?P<raw_tag>script|style|template)\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>.*?</(?P=raw_tag)\s*>)"
+	r"|(?P<link><link\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>)",
+	re.IGNORECASE | re.DOTALL,
+)
+
+
+def _is_manifest_link_tag(tag_html: str) -> bool:
+	for m in _ATTR_RE.finditer(tag_html):
+		name = m.group(1).lower()
+		if name != "rel":
+			continue
+		val = m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4) or "")
+		tokens = {tok.strip().lower() for tok in val.split() if tok.strip()}
+		if "manifest" in tokens:
+			return True
+	return False
+
+
+def _rewrite_manifest_links(body: str, manifest_href: str) -> str:
+	"""Collapse all active HTML <link rel='manifest'> tags into EXACTLY ONE branded link.
+
+	Skips HTML comments (<!-- ... -->), <script>, <style>, and <template> blocks,
+	as well as escaped HTML entities (&lt;link ...&gt;). Handles reversed attribute
+	order, single/double quotes, whitespace/newlines, extra attributes, and duplicates.
+	"""
+	new_tag = f'<link rel="manifest" href="{html.escape(manifest_href, quote=True)}">'
+	replaced = False
+	out_parts: list[str] = []
+	pos = 0
+
+	for m in _HTML_TOKEN_RE.finditer(body):
+		start, end = m.span()
+		if start > pos:
+			out_parts.append(body[pos:start])
+		if m.group("link") is not None:
+			tag = m.group("link")
+			if _is_manifest_link_tag(tag):
+				if not replaced:
+					out_parts.append(new_tag)
+					replaced = True
+				# Drop duplicate active manifest tags.
+			else:
+				out_parts.append(tag)
+		else:
+			# Preserve comments, script, style, and template blocks verbatim!
+			out_parts.append(m.group(0))
+		pos = end
+
+	if pos < len(body):
+		out_parts.append(body[pos:])
+
+	updated = "".join(out_parts)
+	if not replaced:
+		if "</head>" in updated:
+			updated = updated.replace("</head>", f"{new_tag}\n</head>", 1)
+		elif "</body>" in updated:
+			updated = updated.replace("</body>", f"{new_tag}\n</body>", 1)
+		else:
+			updated = f"{updated}\n{new_tag}"
+	return updated
 
 _LOGIN_PATHS = frozenset({
 	"/login",
@@ -318,6 +383,11 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	primary_color = ((config.get("theme") or {}).get("vars") or {}).get("--wl-primary")
 	if primary_color:
 		body = _THEME_COLOR_RE.sub(rf"\g<1>{html.escape(primary_color, quote=True)}\g<2>", body)
+
+	# Rewrite static upstream PWA manifest links to exactly ONE dynamic per-tenant manifest link.
+	disabled_spa = set(config.get("disabled_spa_apps") or [])
+	if app_name in _TENANT_MANIFEST_APPS and app_name not in disabled_spa and config.get("pwa_manifest_enabled", True):
+		body = _rewrite_manifest_links(body, f"/wl-manifest-{app_name}.json")
 
 	_ = get_image_mime_type(favicon)
 	return body

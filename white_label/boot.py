@@ -350,6 +350,21 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	if visibility.get("hide_onboarding_tours"):
 		_set_field(bootinfo, "onboarding_tours", [])
 
+	# 6. Prevent Frappe Cloud-only billing prompts on self-hosted sites WITHOUT
+	#    disabling legitimate Pilot Cloud Settings embeds. Only suppresses
+	#    cloud_settings.enabled when is_fc_site is falsy AND either:
+	#      (a) server_url points at frappecloud.com / frappe.io, or
+	#      (b) no Pilot embed bundle is configured.
+	cs = _get_field(bootinfo, "cloud_settings")
+	if isinstance(cs, dict) and cs.get("enabled") and not _get_field(bootinfo, "is_fc_site"):
+		server_url = _safe_str(cs.get("server_url")).lower()
+		is_vendor_fc_url = any(dom in server_url for dom in ("frappecloud.com", "frappe.io"))
+		has_pilot_bundle = bool(cs.get("bundle"))
+		if is_vendor_fc_url or not has_pilot_bundle:
+			cs_copy = dict(cs)
+			cs_copy["enabled"] = False
+			_set_field(bootinfo, "cloud_settings", cs_copy)
+
 
 def update_website_context(context) -> None:
 	"""Populate server-rendered context for login, recovery, portal, and Desk splash."""
