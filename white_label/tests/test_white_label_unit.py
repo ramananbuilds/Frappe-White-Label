@@ -600,8 +600,43 @@ class TestAppsEmailManifestAndTextReplacer(unittest.TestCase):
 		self.assertIn('href="https://acme.example/update-password?key=SECRET123"', cleaned)
 		self.assertIn("Customer note: Powered by Acme legal notice", cleaned)
 
-		qp_html = '<p>Welcome!</p><a href=3D"https://frappe.io/erpnext?source=3Dvia_email_footer">ERPNext</a>'
+		qp_html = '<p>Welcome!</p><a href=3D"https://frappe.io/erpnext?source=3Dvia_em=\r\nail_footer">ERPNext</a>'
 		self.assertNotIn("frappe.io", wl_email.strip_standard_email_footer(qp_html))
+
+		# Real multipart quoted-printable MIME test mirroring Frappe v16 Email Queue output.
+		import email.encoders
+		from email.mime.multipart import MIMEMultipart
+		from email.mime.text import MIMEText
+		mime = MIMEMultipart("alternative")
+		mime["Subject"] = "Invoice Receipt"
+		mime["From"] = "ERPNext <noreply@acme.example>"
+		mime["To"] = "user@acme.example"
+		plain_part = MIMEText("Receipt attached.\nReset: https://acme.example/update-password?key=R9\nSent via\nERPNext\n", "plain", "utf-8")
+		html_body = (
+			'<p>Thank you. Legal notice © 2026.</p>'
+			'<a href="https://acme.example/update-password?key=R9">Reset</a>'
+			'<!-- default_mail_footer -->\n'
+			'<div class="default-mail-footer">\n'
+			'<div><span><a class="text-muted" href="https://frappe.io/erpnext?source=via_email_footer" target="_blank">ERP</a></span></div>\n'
+			'</div>\n'
+		)
+		html_part = MIMEText(html_body, "html", "utf-8")
+		email.encoders.encode_quopri(plain_part)
+		email.encoders.encode_quopri(html_part)
+		del plain_part["Content-Transfer-Encoding"]
+		del html_part["Content-Transfer-Encoding"]
+		plain_part["Content-Transfer-Encoding"] = "quoted-printable"
+		html_part["Content-Transfer-Encoding"] = "quoted-printable"
+		mime.attach(plain_part)
+		mime.attach(html_part)
+		transformed = wl_email._transform_mime_message(mime.as_string(), strip_footer=True, replace_enabled=False)
+		parsed = email.message_from_string(transformed)
+		for part in parsed.walk():
+			if part.get_content_type() in ("text/plain", "text/html"):
+				decoded = part.get_payload(decode=True).decode("utf-8")
+				self.assertNotIn("via_email_footer", decoded)
+				self.assertNotIn("frappe.io", decoded)
+				self.assertIn("key=R9", decoded)
 
 		plain = "Hi there,\nReset link: https://acme.example/update-password?key=ABC\nSent via\nERPNext\n"
 		plain_cleaned = wl_email.strip_standard_email_footer(plain)
