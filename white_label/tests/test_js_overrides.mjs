@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { filterDropdownOptions, installUiOverrides, cleanupUiOverrides } from "../public/js/modules/ui_overrides.js";
+import { filterDropdownOptions, installUiOverrides, cleanupUiOverrides, resolveDeskIconAppKey } from "../public/js/modules/ui_overrides.js";
+import { scrubDashboardPromotions } from "../public/js/modules/spa_overrides.js";
 import {
 	isGenericSupportLabel,
 	isUpstreamCommunityLabel,
@@ -136,5 +137,57 @@ try {
 	globalThis.document = origDocument;
 	globalThis.frappe = origFrappe;
 }
+
+// 5. Regression (RC3): resolveDeskIconAppKey handles Frappe v16 desktop_icons_item.html
+//    (data-id + data-logo, no data-app) and never overwrites custom /files/* logos with monogram.
+const deskCfg = {
+	enabled: true,
+	brand_name: "Acme",
+	assets: {},
+	apps: {
+		erpnext: { is_active: true, custom_title: "ERP", custom_logo: "/files/erp-icon.png" },
+		hrms: { is_active: true, custom_title: "HR", custom_logo: "/files/hr-icon.png" },
+	},
+};
+const makeTileImg = (holderAttrs, imgSrc) => {
+	const holder = {
+		getAttribute: (k) => (k in holderAttrs ? holderAttrs[k] : null),
+	};
+	return {
+		getAttribute: (k) => (k === "src" ? imgSrc : null),
+		closest: (sel) => (sel.includes(".desktop-icon") ? holder : null),
+	};
+};
+assert.equal(resolveDeskIconAppKey(makeTileImg({ "data-id": "ERP", "data-logo": "/files/erp-icon.png" }, "/files/erp-icon.png"), deskCfg), "erpnext");
+assert.equal(resolveDeskIconAppKey(makeTileImg({ "data-id": "HR" }, "/assets/hrms/images/hrms-logo.svg"), deskCfg), "hrms");
+assert.equal(resolveDeskIconAppKey(makeTileImg({ "data-app": "crm" }, "/assets/crm/images/logo.svg"), deskCfg), "crm");
+assert.equal(resolveDeskIconAppKey(makeTileImg({ "data-id": "CustomApp" }, "/files/custom-app.png"), deskCfg), null);
+
+// 6. Regression (RC3): CRM Dashboard "Install Insights" upsell hidden only when hide_promotional_integrations !== false.
+const makeBtn = (text) => {
+	const styles = {};
+	const attrs = {};
+	return {
+		textContent: text,
+		styles,
+		attrs,
+		closest: () => null,
+		style: { setProperty: (k, v) => { styles[k] = v; } },
+		setAttribute: (k, v) => { attrs[k] = v; },
+	};
+};
+const btnInsights = makeBtn("Install Insights");
+const btnRefresh = makeBtn("Refresh");
+const btnEdit = makeBtn("Edit");
+const fakeRoot = { nodeType: 1, querySelectorAll: () => [btnInsights, btnRefresh, btnEdit] };
+scrubDashboardPromotions(fakeRoot, { visibility: { hide_promotional_integrations: true } }, "crm");
+assert.equal(btnInsights.styles.display, "none", "Install Insights must be hidden when hide_promotional_integrations is enabled");
+assert.equal(btnInsights.attrs["aria-hidden"], "true");
+assert.equal(btnRefresh.styles.display, undefined, "Refresh button must remain visible");
+assert.equal(btnEdit.styles.display, undefined, "Edit button must remain visible");
+
+const btnInsightsOptOut = makeBtn("Install Insights");
+scrubDashboardPromotions({ nodeType: 1, querySelectorAll: () => [btnInsightsOptOut] }, { visibility: { hide_promotional_integrations: false } }, "crm");
+assert.equal(btnInsightsOptOut.styles.display, undefined, "Install Insights must remain visible when explicitly opted out");
 
 console.log("test_js_overrides.mjs: ALL PASSED");
