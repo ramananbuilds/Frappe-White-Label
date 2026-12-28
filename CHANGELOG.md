@@ -8,6 +8,28 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.5] - 2026-12-29 (Prerelease)
+
+Fifth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release.**
+
+### Fixed
+
+- **Print / PDF logo fallback (`white_label/print_overrides.py`):** `_print_logo_url()`
+  now falls back from `print_logo` to `global_logo` when `print_logo` is blank,
+  matching `email.py` and `as_payload()`.
+- **Theme teardown on disable (`white_label/public/js/modules/theme.js`):**
+  Adds `cleanupTheme()` removing `#wl-theme-style` and `link[data-wl="font"]`
+  when theme or White Label is disabled.
+
+### Tests
+
+- Adds `white_label/tests/test_white_label_rc5.py` exercising all 109
+  functional fields across all 4 DocTypes plus `print_logo` fallback and
+  disabled reversion.
+- Adds `cleanupTheme()` assertion to `white_label/tests/test_js_overrides.mjs`.
+- Wires `test_white_label_rc5` explicitly into `.github/workflows/ci.yml`.
+
 ## [0.2.0-rc.4] - 2026-12-28 (Prerelease)
 
 Fourth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
