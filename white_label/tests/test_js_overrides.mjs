@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { filterDropdownOptions, installUiOverrides, cleanupUiOverrides, resolveDeskIconAppKey } from "../public/js/modules/ui_overrides.js";
 import { installExtraAssets } from "../public/js/modules/config.js";
+import { installTheme, cleanupTheme } from "../public/js/modules/theme.js";
 import { scrubDashboardPromotions } from "../public/js/modules/spa_overrides.js";
 import {
 	isGenericSupportLabel,
@@ -219,6 +220,24 @@ try {
 } finally {
 	globalThis.document = prevDoc;
 	globalThis.window = prevWin;
+}
+
+// 8. Regression (RC5): installTheme injects style and cleanupTheme removes it when disabled.
+let themeStyleEl = null;
+const prevDoc2 = globalThis.document;
+globalThis.document = {
+	getElementById: (id) => (id === "wl-theme-style" ? themeStyleEl : null),
+	head: { appendChild: (el) => { if (el.id === "wl-theme-style") themeStyleEl = el; } },
+	createElement: (tag) => ({ tag, id: "", textContent: "", remove() { themeStyleEl = null; } }),
+	querySelectorAll: () => [],
+};
+try {
+	installTheme({ enabled: true, vars: { "--wl-primary": "#0F766E" } });
+	assert.ok(themeStyleEl && themeStyleEl.textContent.includes("#0F766E"), "Theme style must be applied");
+	cleanupTheme();
+	assert.equal(themeStyleEl, null, "cleanupTheme must remove theme style tag");
+} finally {
+	globalThis.document = prevDoc2;
 }
 
 console.log("test_js_overrides.mjs: ALL PASSED");

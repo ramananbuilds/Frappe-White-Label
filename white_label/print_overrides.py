@@ -47,7 +47,7 @@ def _print_logo_url() -> str | None:
 		s = frappe.get_cached_doc("White Label Settings")
 		if not s.enabled or not getattr(s, "pdf_branding_enabled", 1):
 			return None
-		return safe_public_asset_url(getattr(s, "print_logo", None))
+		return safe_public_asset_url(getattr(s, "print_logo", None)) or safe_public_asset_url(getattr(s, "global_logo", None))
 	except Exception:
 		return None
 

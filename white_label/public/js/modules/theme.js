@@ -95,8 +95,18 @@ function ensureFontLink(url) {
 	document.head.appendChild(link);
 }
 
+export function cleanupTheme() {
+	if (typeof document === "undefined") return;
+	const style = document.getElementById("wl-theme-style");
+	if (style) style.remove();
+	document.querySelectorAll('link[data-wl="font"]').forEach((el) => el.remove());
+}
+
 export function installTheme(theme) {
-	if (!theme || !theme.enabled) return;
+	if (!theme || !theme.enabled) {
+		cleanupTheme();
+		return;
+	}
 	const vars = theme.vars || {};
 	if (!Object.keys(vars).length && !theme.extra_css_variables && !theme.font_import_url) return;
 
