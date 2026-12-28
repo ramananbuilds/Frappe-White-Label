@@ -182,13 +182,39 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 	return filtered
 
 
-def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None) -> dict | None:
-	"""Mutate a single app_data entry safely; never let malformed metadata raise."""
+def _resolve_square_icon(payload: dict, app_cfg: dict | None = None) -> str:
+	"""5-tier square icon priority (never shrinks wide horizontal logos into squares):
+	1. App-specific square icon (custom_favicon / square custom_logo)
+	2. Configured square_icon
+	3. Configured pwa_icon
+	4. Generated neutral branded monogram
+	5. Neutral bundled fallback
+	"""
+	from white_label.utils.assets import generate_monogram_data_url
+
+	if isinstance(app_cfg, dict) and app_cfg.get("is_active"):
+		if app_fav := safe_public_asset_url(app_cfg.get("custom_favicon")):
+			return app_fav
+		if app_logo := safe_public_asset_url(app_cfg.get("custom_logo")):
+			return app_logo
+	assets = payload.get("assets") if isinstance(payload.get("assets"), dict) else {}
+	if sq := safe_public_asset_url(assets.get("square_icon")):
+		return sq
+	if pwa := safe_public_asset_url(assets.get("pwa_icon")):
+		return pwa
+	brand = _safe_str(payload.get("product_name") or payload.get("brand_name"))
+	if brand:
+		primary = ((payload.get("theme") or {}).get("vars") or {}).get("--wl-primary")
+		return generate_monogram_data_url(brand, primary)
+	return DEFAULT_FALLBACK_LOGO
+
+
+def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None, payload: dict | None = None) -> dict | None:
 	meta = dict(meta)
 	app_name = _safe_str(meta.get("app_name") or meta.get("name"))
 	cfg = apps_payload.get(app_name) if app_name and isinstance(apps_payload, dict) else None
-	raw_logo = normalize_logo_url(meta.get("app_logo_url") or meta.get("logo"))
-
+	raw_logo = normalize_logo_url(meta.get("app_logo_url"))
+	square_fallback = _resolve_square_icon(payload, cfg) if isinstance(payload, dict) else global_logo
 	if isinstance(cfg, dict) and cfg.get("is_active"):
 		if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
 			return None
@@ -197,38 +223,38 @@ def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None) -
 		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
 		if custom_logo:
 			meta["app_logo_url"] = custom_logo
-		elif global_logo:
-			meta["app_logo_url"] = global_logo
+		elif square_fallback:
+			meta["app_logo_url"] = square_fallback
 		if cfg.get("custom_home_route"):
 			meta["app_home"] = _safe_str(cfg["custom_home_route"]) or meta.get("app_home")
 		if cfg.get("custom_publisher"):
 			meta["app_publisher"] = _safe_str(cfg["custom_publisher"]) or meta.get("app_publisher")
 		if cfg.get("custom_description"):
 			meta["app_description"] = _safe_str(cfg["custom_description"]) or meta.get("app_description")
-	elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
-		meta["app_logo_url"] = global_logo
+	elif square_fallback and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
+		meta["app_logo_url"] = square_fallback
 	elif not isinstance(meta.get("app_logo_url"), (str, type(None))):
-		# Normalize list/tuple/dict/int hook values so JS always sees str or None.
 		meta["app_logo_url"] = raw_logo or None
 	return meta
 
 
-def _mutate_apps_data_entry(item: dict, apps_payload: dict, global_logo: str | None) -> dict | None:
+def _mutate_apps_data_entry(item: dict, apps_payload: dict, global_logo: str | None, payload: dict | None = None) -> dict | None:
 	item = dict(item)
 	name = _safe_str(item.get("name") or item.get("app_name"))
 	cfg = apps_payload.get(name) if name and isinstance(apps_payload, dict) else None
 	raw_logo = normalize_logo_url(item.get("logo") or item.get("app_logo_url"))
+	square_fallback = _resolve_square_icon(payload, cfg) if isinstance(payload, dict) else global_logo
 	if isinstance(cfg, dict) and cfg.get("is_active"):
 		if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
 			return None
 		if cfg.get("custom_title"):
 			item["title"] = _safe_str(cfg["custom_title"]) or item.get("title")
 		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-		item["logo"] = custom_logo or global_logo or raw_logo or None
+		item["logo"] = custom_logo or square_fallback or raw_logo or None
 		if cfg.get("custom_home_route"):
 			item["route"] = _safe_str(cfg["custom_home_route"]) or item.get("route")
-	elif global_logo and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
-		item["logo"] = global_logo
+	elif square_fallback and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
+		item["logo"] = square_fallback
 	elif not isinstance(item.get("logo"), (str, type(None))):
 		item["logo"] = raw_logo or None
 	return item
@@ -241,6 +267,7 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	brand_name = _safe_str(payload.get("brand_name")) or None
 	assets = payload.get("assets") if isinstance(payload.get("assets"), dict) else {}
 	global_logo = safe_public_asset_url(assets.get("logo"))
+	navbar_logo = safe_public_asset_url(assets.get("navbar_logo")) or global_logo
 	splash_image = safe_public_asset_url(assets.get("splash")) or global_logo
 	visibility = payload.get("visibility") if isinstance(payload.get("visibility"), dict) else {}
 
@@ -253,7 +280,7 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 				filtered.append(meta)
 				continue
 			try:
-				updated = _mutate_app_entry(meta, apps_payload, global_logo)
+				updated = _mutate_app_entry(meta, apps_payload, global_logo, payload=payload)
 				if updated is not None:
 					filtered.append(updated)
 			except Exception:
@@ -270,7 +297,7 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 				new_apps.append(item)
 				continue
 			try:
-				updated = _mutate_apps_data_entry(item, apps_payload, global_logo)
+				updated = _mutate_apps_data_entry(item, apps_payload, global_logo, payload=payload)
 				if updated is not None:
 					new_apps.append(updated)
 			except Exception:
@@ -299,8 +326,8 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 				nav_dict = None
 
 			if isinstance(nav_dict, dict):
-				if global_logo:
-					nav_dict["app_logo"] = global_logo
+				if navbar_logo:
+					nav_dict["app_logo"] = navbar_logo
 				if isinstance(nav_dict.get("help_dropdown"), list):
 					nav_dict["help_dropdown"] = filter_navbar_dropdown(
 						nav_dict["help_dropdown"], payload, is_help_menu=True
@@ -314,16 +341,14 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 		_safe_log_error("white_label.boot: navbar_settings mutation failed")
 
 	# 4. App name (Desk / OTP / window title)
-	if brand_name:
-		_set_field(bootinfo, "app_name", brand_name)
+	display_brand = _safe_str(payload.get("product_name")) or brand_name
+	if display_brand:
+		_set_field(bootinfo, "app_name", display_brand)
 
-	# 5. Onboarding tours - empty list if globally hidden
+	# 5. Onboarding tours - empty list if globally hidden (strictly independent
+	#    of setup_complete so mandatory initial setup is NEVER falsified/looped).
 	if visibility.get("hide_onboarding_tours"):
 		_set_field(bootinfo, "onboarding_tours", [])
-
-	# 6. Setup wizard - mark complete if hidden
-	if visibility.get("hide_setup_wizard"):
-		_set_field(bootinfo, "setup_complete", 1)
 
 
 def update_website_context(context) -> None:
@@ -334,20 +359,21 @@ def update_website_context(context) -> None:
 		if not payload.get("enabled"):
 			return
 
-		brand = payload.get("brand_name")
+		brand = payload.get("product_name") or payload.get("brand_name")
 		if brand:
 			context["brand_html"] = html.escape(brand)
 			context["app_name"] = brand
 
 		assets = payload.get("assets") or {}
 		logo = safe_public_asset_url(assets.get("logo"), fallback=DEFAULT_FALLBACK_LOGO)
+		login_logo = safe_public_asset_url(assets.get("login_logo"), fallback=logo)
 		splash = safe_public_asset_url(assets.get("splash"), fallback=logo)
 		favicon = safe_public_asset_url(assets.get("favicon"), fallback=logo)
 		login_bg = safe_public_asset_url(assets.get("login_background"))
 
-		context["logo"] = logo
-		context["brand_image"] = logo
-		context["brand_logo"] = logo
+		context["logo"] = login_logo
+		context["brand_image"] = login_logo
+		context["brand_logo"] = login_logo
 		context["splash_image"] = splash
 		context["favicon"] = favicon
 		context["favicon_type"] = get_image_mime_type(favicon, default="image/x-icon")
@@ -373,7 +399,11 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 	if isinstance(assets, dict):
 		global_payload["original_assets"] = dict(assets)
 		if assets.get("logo"):
-			assets["logo"] = get_optimized_asset_url(assets["logo"], kind="icon")
+			assets["logo"] = get_optimized_asset_url(assets["logo"], kind="icon", square_pad=False)
+		if assets.get("square_icon"):
+			assets["square_icon"] = get_optimized_asset_url(assets["square_icon"], kind="icon", square_pad=True)
+		if assets.get("pwa_icon"):
+			assets["pwa_icon"] = get_optimized_asset_url(assets["pwa_icon"], kind="pwa_192", square_pad=True)
 		if assets.get("favicon"):
 			assets["favicon"] = get_optimized_asset_url(assets["favicon"], kind="favicon")
 		if assets.get("splash"):
@@ -399,6 +429,7 @@ def _build_payload() -> dict:
 
 	installed = set(frappe.get_installed_apps())
 	apps_payload: dict[str, dict] = {}
+	disabled_spa_apps: list[str] = []
 	try:
 		configs = frappe.get_all(
 			"App Branding Config",
@@ -413,6 +444,8 @@ def _build_payload() -> dict:
 			doc = frappe.get_cached_doc("App Branding Config", name)
 			if doc.is_active:
 				apps_payload[doc.app_name] = doc.as_payload()
+			elif getattr(doc, "is_spa", 0) and not getattr(doc, "spa_inject_bundle", 1):
+				disabled_spa_apps.append(doc.app_name)
 		except Exception:
 			_safe_log_error(f"white_label: failed to load App Branding Config {name}")
 
@@ -422,6 +455,7 @@ def _build_payload() -> dict:
 		_safe_log_error("white_label: derivative resolution failed")
 
 	global_payload["apps"] = apps_payload
+	global_payload["disabled_spa_apps"] = sorted(disabled_spa_apps)
 	global_payload["installed_apps"] = sorted(installed)
 	return global_payload
 

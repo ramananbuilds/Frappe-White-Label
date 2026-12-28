@@ -4,7 +4,7 @@ import mimetypes
 from urllib.parse import quote, unquote, urlparse, urlunparse
 
 DEFAULT_FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg"
-DEFAULT_BRAND_NAME = "App"
+DEFAULT_BRAND_NAME = ""
 
 # Known upstream vendor hosts (exact domain or subdomain match only).
 UPSTREAM_VENDOR_HOSTS = (
@@ -46,6 +46,8 @@ SWITCHER_IMAGE_APP_MAP: dict[str, str] = {
 	"/assets/hrms/images/frappe-hr-logo.svg": "hrms",
 	"/assets/crm/images/logo.svg": "crm",
 	"/assets/helpdesk/desk/favicon.svg": "helpdesk",
+	"/assets/wiki/images/frappe-wiki-logo.svg": "wiki",
+	"/assets/wiki/images/frappe-wiki-favicon.png": "wiki",
 }
 
 _MIME_BY_EXT = {
@@ -181,6 +183,40 @@ def resolve_approved_support_url(url: str | None) -> str | None:
 	if is_upstream_url(raw):
 		return None
 	return raw
+
+
+def is_svg_url(url: str | None) -> bool:
+	if not url or not isinstance(url, str):
+		return False
+	path = urlparse(url.strip()).path.lower()
+	return path.endswith(".svg") or path.endswith(".svgz")
+
+
+def generate_monogram_data_url(brand_name: str | None, bg_color: str | None = None) -> str:
+	"""Generate a neutral, crisp 1:1 square SVG monogram data URL.
+
+	Used strictly as tier-4 fallback when no square/app/PWA icon is configured,
+	so wide horizontal logos are never squished into tiny square Desk icons.
+	"""
+	import html
+	import re
+	from urllib.parse import quote
+
+	text = (brand_name or "").strip()
+	letter = (text[0].upper() if text else "A")
+	if not re.match(r"^[A-Z0-9]$", letter):
+		letter = "A"
+	color = (bg_color or "").strip()
+	if not re.match(r"^#[0-9a-fA-F]{3,8}$", color):
+		color = "#475569"
+	svg = (
+		f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">'
+		f'<rect width="64" height="64" rx="14" fill="{color}"/>'
+		f'<text x="32" y="34" text-anchor="middle" dominant-baseline="central" '
+		f'font-family="system-ui,-apple-system,sans-serif" font-size="34" font-weight="700" fill="#FFFFFF">'
+		f'{html.escape(letter)}</text></svg>'
+	)
+	return "data:image/svg+xml;utf8," + quote(svg)
 
 
 def get_support_menu_label(brand_name: str | None) -> str:

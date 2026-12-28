@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import frappe
 
 from white_label.utils.text_replacer import apply_replacements_html
@@ -32,6 +34,33 @@ def _enabled() -> bool:
 		return False
 
 
+_UPSTREAM_PRINT_LOGO_RE = re.compile(
+	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk)/[^"\']*(?:logo|framework)[^"\']*(["\'])',
+	re.IGNORECASE,
+)
+
+
+def _print_logo_url() -> str | None:
+	try:
+		from white_label.utils.assets import safe_public_asset_url
+
+		s = frappe.get_cached_doc("White Label Settings")
+		if not s.enabled or not getattr(s, "pdf_branding_enabled", 1):
+			return None
+		return safe_public_asset_url(getattr(s, "print_logo", None))
+	except Exception:
+		return None
+
+
+def _apply_print_branding(html: str) -> str:
+	if not html:
+		return html
+	out = apply_replacements_html(html)
+	if print_logo := _print_logo_url():
+		out = _UPSTREAM_PRINT_LOGO_RE.sub(rf"\g<1>{print_logo}\g<2>", out)
+	return out
+
+
 def _install_pdf_patch() -> None:
 	import frappe.utils.pdf as pdfmod
 
@@ -42,7 +71,7 @@ def _install_pdf_patch() -> None:
 	def wrapped(html, options=None, output=None):
 		try:
 			if _enabled() and html:
-				html = apply_replacements_html(html)
+				html = _apply_print_branding(html)
 		except Exception:
 			frappe.log_error(title="white_label.print_overrides.get_pdf_wrapper failed")
 		return original(html, options=options, output=output)
@@ -96,7 +125,7 @@ def get_html_and_style(
 	if isinstance(result, dict) and result.get("html") and not getattr(frappe.local, "_wl_printview_applied", False):
 		try:
 			if _enabled():
-				result["html"] = apply_replacements_html(result["html"])
+				result["html"] = _apply_print_branding(result["html"])
 				frappe.local._wl_printview_applied = True
 		except Exception:
 			frappe.log_error(title="white_label.print_overrides.get_html_and_style failed")

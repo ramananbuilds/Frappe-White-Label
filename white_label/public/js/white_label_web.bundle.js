@@ -33,16 +33,27 @@ async function start() {
 	installLinkBlocker(config.url_policy || {});
 
 	const assets = config.assets || {};
+	const isDark = document.documentElement && document.documentElement.getAttribute("data-theme") === "dark";
+	const loginPaths = ["/login", "/signup", "/forgot-password", "/reset-password", "/update-password", "/verify-email", "/activate"];
+	const isAuthPage = loginPaths.includes((window.location.pathname || "").replace(/\/+$/, ""));
+	const targetLogo = isDark && isSafeAssetUrl(assets.dark_logo)
+		? assets.dark_logo
+		: (isAuthPage && isSafeAssetUrl(assets.login_logo) ? assets.login_logo : (isSafeAssetUrl(assets.navbar_logo) ? assets.navbar_logo : assets.logo));
+
 	if (isSafeAssetUrl(assets.favicon)) {
 		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => {
 			if (l.getAttribute("href") !== assets.favicon) l.setAttribute("href", assets.favicon);
 		});
 	}
-	if (isSafeAssetUrl(assets.logo)) {
+	if (isSafeAssetUrl(targetLogo)) {
 		document.querySelectorAll(".navbar-brand img, .website-logo img, img.brand-image, img.app-logo").forEach((img) => {
-			if (img.getAttribute("src") !== assets.logo) img.setAttribute("src", assets.logo);
+			if (img.getAttribute("src") !== targetLogo) img.setAttribute("src", targetLogo);
 			img.style.visibility = "visible";
 		});
+	}
+	const displayBrand = (config.product_name || config.brand_name || "").trim();
+	if (displayBrand && document.title && /^(login|sign\s*in)$/i.test(document.title.trim())) {
+		document.title = `${document.title.trim()} · ${displayBrand}`;
 	}
 
 	const css = (config.advanced && config.advanced.custom_css) || "";

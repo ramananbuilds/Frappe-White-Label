@@ -9,17 +9,30 @@
   "section_master",
   "enabled",
   "brand_name",
+  "product_name",
+  "company_name",
   "column_break_master",
   "tagline",
+  "browser_title_format",
+  "section_help_support",
   "support_email",
   "support_url",
+  "column_break_support",
   "docs_url",
+  "website_url",
   "section_global_assets",
   "global_logo",
-  "global_favicon",
+  "square_icon",
+  "dark_logo",
+  "login_logo",
+  "navbar_logo",
   "column_break_assets",
+  "global_favicon",
+  "pwa_icon",
   "splash_image",
   "login_background",
+  "email_logo",
+  "print_logo",
   "section_visibility",
   "hide_about_dialog",
   "hide_help_menu",
@@ -29,9 +42,12 @@
   "hide_keyboard_shortcuts",
   "hide_powered_by",
   "hide_release_notes",
+  "hide_promotional_integrations",
+  "allow_telemetry_prompts",
   "section_theme",
   "theme_enabled",
   "primary_color",
+  "secondary_color",
   "text_color",
   "link_color",
   "column_break_theme_1",
@@ -107,7 +123,19 @@
    "fieldname": "brand_name",
    "fieldtype": "Data",
    "label": "Brand Name",
-   "description": "Default replacement for 'Frappe' / 'ERPNext' across the UI."
+   "description": "Default replacement for upstream product names across the UI."
+  },
+  {
+   "fieldname": "product_name",
+   "fieldtype": "Data",
+   "label": "Product Name",
+   "description": "Optional product display name used in browser titles, OTP issuer, and PWA manifest. Falls back to Brand Name."
+  },
+  {
+   "fieldname": "company_name",
+   "fieldtype": "Data",
+   "label": "Company Name",
+   "description": "Optional legal or organization display name."
   },
   {
    "fieldname": "column_break_master",
@@ -117,6 +145,17 @@
    "fieldname": "tagline",
    "fieldtype": "Data",
    "label": "Tagline"
+  },
+  {
+   "fieldname": "browser_title_format",
+   "fieldtype": "Data",
+   "label": "Browser Title Format",
+   "description": "Optional format using {app} and {brand}, e.g. '{app} · {brand}'."
+  },
+  {
+   "fieldname": "section_help_support",
+   "fieldtype": "Section Break",
+   "label": "Help & Support"
   },
   {
    "fieldname": "support_email",
@@ -130,30 +169,70 @@
    "description": "Approved custom support URL. When empty and URL Policy is enabled, upstream Support links are hidden."
   },
   {
+   "fieldname": "column_break_support",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "docs_url",
    "fieldtype": "Data",
    "label": "Documentation URL",
-   "description": "Approved custom documentation URL. When empty and URL Policy is enabled, upstream Docs/Documentation links are hidden."
+   "description": "Approved custom documentation URL. When empty and URL Policy is enabled, upstream Docs links are hidden."
+  },
+  {
+   "fieldname": "website_url",
+   "fieldtype": "Data",
+   "label": "Website URL",
+   "description": "Optional customer website URL."
   },
   {
    "fieldname": "section_global_assets",
    "fieldtype": "Section Break",
-   "label": "Global Assets"
+   "label": "Logos & Icons"
   },
   {
    "fieldname": "global_logo",
    "fieldtype": "Attach Image",
-   "label": "Global Logo",
-   "description": "Used as fallback when an app has no custom logo."
+   "label": "Primary Wide Logo",
+   "description": "Main horizontal logo. Prefer PNG or WebP (Pilot production Nginx forces attachment downloads on /files/*.svg)."
   },
   {
-   "fieldname": "global_favicon",
+   "fieldname": "square_icon",
    "fieldtype": "Attach Image",
-   "label": "Global Favicon"
+   "label": "Square Brand Icon",
+   "description": "1:1 square icon used for Desktop app icons, switchers, and PWA icon fallback. Prevents wide-logo distortion."
+  },
+  {
+   "fieldname": "dark_logo",
+   "fieldtype": "Attach Image",
+   "label": "Dark Theme Logo",
+   "description": "Optional light-ink logo shown in dark mode."
+  },
+  {
+   "fieldname": "login_logo",
+   "fieldtype": "Attach Image",
+   "label": "Login Logo",
+   "description": "Optional override for Login/Auth pages. Falls back to Primary Wide Logo."
+  },
+  {
+   "fieldname": "navbar_logo",
+   "fieldtype": "Attach Image",
+   "label": "Navbar Logo",
+   "description": "Optional override for the top navbar logo. Falls back to Primary Wide Logo."
   },
   {
    "fieldname": "column_break_assets",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "global_favicon",
+   "fieldtype": "Attach Image",
+   "label": "Favicon"
+  },
+  {
+   "fieldname": "pwa_icon",
+   "fieldtype": "Attach Image",
+   "label": "PWA Icon",
+   "description": "Optional 512x512 square PNG for PWA install icons (auto-resized to 192x192 & 512x512)."
   },
   {
    "fieldname": "splash_image",
@@ -164,6 +243,18 @@
    "fieldname": "login_background",
    "fieldtype": "Attach Image",
    "label": "Login Background"
+  },
+  {
+   "fieldname": "email_logo",
+   "fieldtype": "Attach Image",
+   "label": "Email Logo",
+   "description": "Optional raster logo for outgoing emails."
+  },
+  {
+   "fieldname": "print_logo",
+   "fieldtype": "Attach Image",
+   "label": "Print / PDF Logo",
+   "description": "Optional raster logo for print previews and PDFs."
   },
   {
    "fieldname": "section_visibility",
@@ -186,7 +277,8 @@
    "default": "1",
    "fieldname": "hide_setup_wizard",
    "fieldtype": "Check",
-   "label": "Hide Setup Wizard"
+   "label": "Suppress Post-Setup Prompts",
+   "description": "Hides optional setup prompts after initial setup is complete. Never falsifies setup_complete or bypasses mandatory initial setup."
   },
   {
    "default": "1",
@@ -217,6 +309,20 @@
    "label": "Hide Release Notes"
   },
   {
+   "default": "1",
+   "fieldname": "hide_promotional_integrations",
+   "fieldtype": "Check",
+   "label": "Hide Promotional Vendor Integration Cards",
+   "description": "Hides vendor-promoted integration cards (such as Frappe Mail in CRM setup) while keeping standard providers."
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_telemetry_prompts",
+   "fieldtype": "Check",
+   "label": "Show Upstream Telemetry Opt-In Prompts",
+   "description": "When unchecked, hides upstream anonymous-usage opt-in checkboxes in setup wizards without opting users in."
+  },
+  {
    "fieldname": "section_theme",
    "fieldtype": "Section Break",
    "label": "Theme - Colors"
@@ -231,6 +337,11 @@
    "fieldname": "primary_color",
    "fieldtype": "Color",
    "label": "Primary Color"
+  },
+  {
+   "fieldname": "secondary_color",
+   "fieldtype": "Color",
+   "label": "Secondary Color"
   },
   {
    "fieldname": "text_color",

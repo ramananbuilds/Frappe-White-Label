@@ -2,8 +2,8 @@ from __future__ import annotations
 
 # Served at /manifest.json and /wl-manifest.json via ManifestPageRenderer
 # (registered in hooks.py `page_renderer`). Also keeps the whitelisted method
-# for direct API calls. Reads from White Label Settings and respects
-# pwa_manifest_enabled, proper MIME types, theme color, and guest-safe URLs.
+# for direct API calls. Uses real square-padded 192x192 & 512x512 PNG variants
+# (never distorting wide logos), neutral fallbacks, and proper MIME types.
 
 import json
 
@@ -37,6 +37,19 @@ no_cache = True
 _MANIFEST_PATHS = frozenset({"manifest.json", "wl-manifest.json", "manifest"})
 
 
+def _short_name(brand: str, limit: int = 12) -> str:
+	brand = (brand or "").strip()
+	if len(brand) <= limit:
+		return brand
+	# Prefer cutting at a word boundary rather than leaving awkward fragments like "BizSmith Alp".
+	cut = brand[:limit]
+	if " " in cut and brand[limit:limit + 1] not in ("", " "):
+		word_cut = cut.rsplit(" ", 1)[0].strip()
+		if len(word_cut) >= 3:
+			return word_cut
+	return cut.strip()
+
+
 def get_context(context):
 	context.no_cache = 1
 
@@ -47,25 +60,33 @@ def _build_manifest_payload() -> dict:
 	try:
 		s = frappe.get_cached_doc("White Label Settings")
 		if not s.enabled or not getattr(s, "pwa_manifest_enabled", 1):
-			brand = frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or DEFAULT_BRAND_NAME
+			brand = frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or DEFAULT_BRAND_NAME or "App"
 			logo = DEFAULT_FALLBACK_LOGO
 			favicon = logo
+			icon_src = logo
 		else:
-			brand = (s.brand_name or "").strip() or DEFAULT_BRAND_NAME
+			brand = (getattr(s, "product_name", None) or s.brand_name or "").strip() or DEFAULT_BRAND_NAME or "App"
 			logo = safe_public_asset_url(s.global_logo, fallback=DEFAULT_FALLBACK_LOGO) or DEFAULT_FALLBACK_LOGO
 			favicon = safe_public_asset_url(s.global_favicon, fallback=logo) or logo
+			icon_src = (
+				safe_public_asset_url(getattr(s, "pwa_icon", None))
+				or safe_public_asset_url(getattr(s, "square_icon", None))
+				or safe_public_asset_url(s.global_favicon)
+				or logo
+			)
 			if getattr(s, "theme_enabled", 0):
 				if getattr(s, "primary_color", None):
 					theme_color = s.primary_color
 				if getattr(s, "background_color", None):
 					background_color = s.background_color
 	except Exception:
-		brand = DEFAULT_BRAND_NAME
+		brand = DEFAULT_BRAND_NAME or "App"
 		logo = DEFAULT_FALLBACK_LOGO
 		favicon = logo
+		icon_src = logo
 
-	icon_192 = encode_asset_url(get_optimized_asset_url(logo, kind="pwa_192", generate=True) or logo) or logo
-	icon_512 = encode_asset_url(get_optimized_asset_url(logo, kind="pwa_512", generate=True) or logo) or logo
+	icon_192 = encode_asset_url(get_optimized_asset_url(icon_src, kind="pwa_192", generate=True) or icon_src) or icon_src
+	icon_512 = encode_asset_url(get_optimized_asset_url(icon_src, kind="pwa_512", generate=True) or icon_src) or icon_src
 	fav_enc = encode_asset_url(favicon) or favicon
 
 	logo_192_type = get_image_mime_type(icon_192, default="image/png")
@@ -78,12 +99,12 @@ def _build_manifest_payload() -> dict:
 	]
 	if fav_type == "image/svg+xml":
 		icons.append({"src": fav_enc, "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"})
-	elif fav_enc != icon_192 and fav_enc != icon_512 and fav_enc != encode_asset_url(logo):
+	elif fav_enc not in (icon_192, icon_512):
 		icons.append({"src": fav_enc, "sizes": "any", "type": fav_type, "purpose": "any"})
 
 	return {
 		"name": brand,
-		"short_name": brand[:12],
+		"short_name": _short_name(brand),
 		"start_url": "/desk",
 		"scope": "/",
 		"display": "standalone",
