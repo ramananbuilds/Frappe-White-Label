@@ -134,6 +134,24 @@ function scrubSetupWizards(root, config, appName) {
 	}
 }
 
+export function scrubDashboardPromotions(root, config, appName) {
+	if (!root || root.nodeType !== 1 || appName !== "crm") return;
+	const vis = (config && config.visibility) || {};
+	if (vis.hide_promotional_integrations === false) return;
+
+	// Hide Frappe CRM's upstream "Install Insights" upsell button on the Dashboard header
+	// (InstallInsightsButton.vue) without touching Refresh, Edit, or other controls.
+	root.querySelectorAll("button, [role='button'], a").forEach((el) => {
+		if (el.closest && el.closest("[data-wl-skip]")) return;
+		const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
+		if (!txt || txt.length > 40) return;
+		if (/^install\s+insights$/i.test(txt)) {
+			el.style.setProperty("display", "none", "important");
+			el.setAttribute("aria-hidden", "true");
+		}
+	});
+}
+
 function applySpaBrandLogos(config, appName, appCfg) {
 	const spaLogo = resolveSquareIcon(config, appName) || resolveAppLogo(config, appName) || FALLBACK_LOGO;
 	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
@@ -342,6 +360,7 @@ export function installSpaOverrides(config, spaPrefix) {
 
 	applySpaBrandLogos(config, appName, appCfg);
 	scrubSetupWizards(document.body, config, appName);
+	scrubDashboardPromotions(document.body, config, appName);
 	scrubSpaMenus(document.body, config, appCfg);
 
 	// Single idempotent MutationObserver with RAF batching (fixes observer leaks).
@@ -368,6 +387,7 @@ export function installSpaOverrides(config, spaPrefix) {
 				if (!ctx) return;
 				applySpaBrandLogos(ctx.config, ctx.appName, ctx.appCfg);
 				scrubSetupWizards(document.body, ctx.config, ctx.appName);
+				scrubDashboardPromotions(document.body, ctx.config, ctx.appName);
 				nodes.forEach((n) => scrubSpaMenus(n, ctx.config, ctx.appCfg));
 			});
 		});

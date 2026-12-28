@@ -375,6 +375,63 @@ function scrubRenderedMenus(root, config) {
 	});
 }
 
+export function resolveDeskIconAppKey(img, config) {
+	if (!img) return null;
+	const holder = img.closest ? img.closest("[data-app], .desktop-icon, .app-icon, .app-dock, .app-switcher-menu") : null;
+	if (holder && holder.getAttribute) {
+		const explicitApp = holder.getAttribute("data-app");
+		if (explicitApp) return explicitApp;
+	}
+	const candidates = [];
+	if (holder && holder.getAttribute) {
+		const dataLogo = holder.getAttribute("data-logo");
+		if (dataLogo) candidates.push(dataLogo);
+	}
+	const imgSrc = img.getAttribute ? img.getAttribute("src") : "";
+	if (imgSrc) candidates.push(imgSrc);
+
+	const apps = (config && config.apps) || {};
+	for (const url of candidates) {
+		for (const [key, cfg] of Object.entries(apps)) {
+			if (!cfg || !cfg.is_active) continue;
+			if (cfg.custom_favicon && url === cfg.custom_favicon) return key;
+			if (cfg.custom_logo && url === cfg.custom_logo) return key;
+		}
+		const mapped = appKeyForSrc(url);
+		if (mapped) return mapped;
+	}
+
+	// Frappe v16 desktop_icons_item.html puts the rendered label in `data-id` (no `data-app`).
+	const dataId = holder && holder.getAttribute ? (holder.getAttribute("data-id") || "").trim().toLowerCase() : "";
+	if (dataId) {
+		for (const [key, cfg] of Object.entries(apps)) {
+			if (!cfg) continue;
+			if (key.toLowerCase() === dataId) return key;
+			if (cfg.custom_title && String(cfg.custom_title).trim().toLowerCase() === dataId) return key;
+		}
+		const bootApps = (typeof frappe !== "undefined" && frappe && frappe.boot && Array.isArray(frappe.boot.app_data))
+			? frappe.boot.app_data
+			: [];
+		for (const meta of bootApps) {
+			if (!meta) continue;
+			const title = String(meta.app_title || "").trim().toLowerCase();
+			const name = String(meta.app_name || "").trim().toLowerCase();
+			if (dataId === title || dataId === name) return meta.app_name || null;
+		}
+	}
+	return null;
+}
+
+function isCustomNonUpstreamUrl(src) {
+	if (!src || typeof src !== "string") return false;
+	const s = src.trim();
+	if (!s || s.startsWith("data:image/svg+xml")) return false;
+	if (/^\/assets\/(frappe|erpnext|hrms|crm|helpdesk|insights|drive|gameplan|builder|mail|meet|lms|wiki|telephony)\//i.test(s)) {
+		return false;
+	}
+	return isSafeAssetUrl(s);
+}
+
 function applyLogos(config) {
 	const assets = (config && config.assets) || {};
 	const isDark = typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-theme") === "dark";
@@ -417,10 +474,17 @@ function applyLogos(config) {
 	// 2. Desktop icons & app dock use the 5-tier SQUARE icon priority (never wide horizontal logo!).
 	document.querySelectorAll(".desktop-icon img, .app-icon img, .app-dock img, .app-switcher-menu img").forEach((img) => {
 		if (img.closest && img.closest("[data-wl-skip]")) return;
-		const appHolder = img.closest("[data-app]");
-		const appKey = appHolder ? appHolder.getAttribute("data-app") : null;
+		const appKey = resolveDeskIconAppKey(img, config);
+		const currentSrc = img.getAttribute("src") || "";
+		// Never overwrite an already-resolved custom app icon with a generic monogram when appKey is unknown.
+		if (appKey === null && isCustomNonUpstreamUrl(currentSrc)) {
+			img.style.setProperty("display", "inline-block", "important");
+			img.style.setProperty("visibility", "visible", "important");
+			img.style.setProperty("object-fit", "contain", "important");
+			return;
+		}
 		const target = resolveSquareIcon(config, appKey);
-		if (target && img.getAttribute("src") !== target) {
+		if (target && currentSrc !== target) {
 			img.setAttribute("src", target);
 		}
 		img.style.setProperty("display", "inline-block", "important");
