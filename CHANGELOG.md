@@ -3,43 +3,78 @@
 All notable changes to this project will be documented here. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
+(for example, Git tag `v0.2.0-rc.1` maps to `__version__ = "0.2.0rc1"`).
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-05-23
+## [0.2.0-rc.1] - 2026-12-28 (Prerelease)
 
-Initial public release.
+First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release** until staging-only checks pass.
 
 ### Added
 
-- `White Label Settings` (Single DocType) with global brand name, logos,
-  favicon, splash, support contact, visibility toggles, URL policy, text
-  policy, theme tokens, and advanced CSS/JS injection slots.
-- `App Branding Config` DocType (one row per installed app) with custom
-  title, publisher, description, logo, favicon, home route, visibility
-  flags, and a per-app text replacement table.
-- SPA injection via `after_request` for `/crm`, `/helpdesk`, `/drive`,
-  `/g`, `/insights`, `/builder`, `/mail`, `/meet`, `/lms`. Selector
-  defaults seeded per app.
-- Live DOM text rewrite (TreeWalker + MutationObserver), attribute scan,
-  `<title>` and `<meta>` updates.
-- URL policy that blocks, removes or redirects anchors, captures click
-  events, and wraps `window.open`. Defaults strip `frappe.io`,
-  `erpnext.com`, `docs.erpnext.com`, `discuss.frappe.io`,
-  `github.com/frappe`, and social handles.
-- Theme tokens (colours, fonts, radius, shadow, navbar/sidebar geometry)
-  mapped onto Frappe's CSS variables so component-specific knowledge
-  is not required.
-- Server-side coverage: outgoing emails (`Email Queue` and
-  `Communication` `before_insert` hooks), generated PDFs (wrapper around
-  `frappe.utils.pdf.get_pdf`), print preview HTML, OTP issuer name sync,
-  dynamic `/manifest.json` for PWA installs.
-- First-paint fix: server-side mutation of `bootinfo.app_data`,
-  `bootinfo.navbar_settings.app_logo`, `bootinfo.setup_complete` and
-  `bootinfo.onboarding_tours`.
-- Unit tests for the text replacer, SPA middleware and apps sync.
-- GitHub Actions workflow (lint, JSON validation, JS syntax, Frappe test
-  run).
+- Expanded `White Label Settings` with optional fields: `product_name`,
+  `company_name`, `browser_title_format`, `docs_url`, `website_url`,
+  `secondary_color`, `square_icon`, `dark_logo`, `login_logo`, `navbar_logo`,
+  `pwa_icon`, `email_logo`, `print_logo`, `hide_promotional_integrations`, and
+  `allow_telemetry_prompts` (backward-compatible, zero hardcoded customer names).
+- Strict 5-tier square icon priority across Python (`boot.py`, `api/apps.py`)
+  and JS (`logo_map.js`, `ui_overrides.js`, `spa_overrides.js`):
+  app icon → `square_icon` → `pwa_icon` → generated neutral SVG monogram →
+  neutral bundled fallback (never distorts wide horizontal logos).
+- Dark mode `themeObserver` swapping navbar logos automatically to `dark_logo`.
+- Read-only `white_label.api.apps.diagnose()` endpoint (System Manager only)
+  reporting SPA adapter coverage, `disabled_spa_apps`, OTP issuer, and
+  `/files/*.svg` warnings.
+- Wiki v3.7.0 support: `/wiki-app` SPA prefix, upstream logo/favicon
+  replacement on `/wiki-app` and `/docs/*`, and selective rebranding of only
+  untouched auto-seeded demo welcome pages on install, migrate, and settings
+  save (customer-edited content is never modified).
+- Image derivative generator supporting `16, 32, 48, 64, 128, 192, 512` px
+  outputs with transparent aspect-ratio-preserving square padding.
+- Shared idempotent test stub (`white_label/tests/_frappe_stub.py`),
+  standalone regression suites (`test_white_label_phase3*.py`), runtime JS
+  override assertions (`test_js_overrides.mjs` via `esbuild@0.25.0`), and a
+  dual-branch GitHub Actions CI matrix (`version-15` and `version-16`).
 
-[Unreleased]: https://github.com/whoisshahab/Frappe-White-Label/compare/v1.0.0...HEAD
+### Changed
+
+- Relabeled `hide_setup_wizard` to **Suppress Post-Setup Prompts**; removed all
+  `setup_complete = 1` falsification and `frappe.setup.show` overrides to
+  eliminate `/desk` ↔ `setup-wizard` redirect loops while keeping
+  `hide_onboarding_tours` independent.
+- Restricted email MIME rewriting (`_transform_mime_part()`) strictly to
+  intended outgoing body parts — protects text, HTML, binary, inline
+  (`Content-ID`), named, embedded (`message/rfc822`), and
+  `multipart/signed`/`encrypted`/`report` subtrees byte-for-byte.
+- Moved quoted-printable `email_logo` replacement inside MIME decoding and
+  added brand-derived defaults in `text_replacer.py` (explicitly disabled rows
+  still take precedence).
+- Managed `Navbar Settings.app_logo` and `System Settings.otp_issuer_name`
+  reversibly via `wl:prev_*` / `wl:managed_*` defaults so disabling or
+  uninstalling restores originals without overwriting manual admin overrides.
+- Fixed `white_label_web.bundle.js` overwriting server-rendered `login_logo`.
+- Enforced `frappe.only_for("System Manager")` on `sync_installed_apps()`.
+- Added opt-out-aware one-time migration (`wl:promo_explicit_opt_out`) for
+  `hide_promotional_integrations`.
+
+### Fixed
+
+- CRM `/crm/setup` promotional card hiding (`Frappe MailAPI key` concatenated
+  button label).
+- Helpdesk `/helpdesk/setup` inline `HDLogo` replacement while preserving
+  customer uploads and keeping telemetry consent opt-in honest.
+- Desktop icon sizing (`48×48px`), 2-line wrapped labels, and configurable
+  `"Framework"` display title via `App Branding Config`.
+- Python `unittest discover` order-dependent mock pollution.
+
+## [1.0.0] - 2026-05-23 (Original Upstream Baseline)
+
+Initial public release from upstream [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label).
+(Note: this fork tracks its Python package version via PEP 440 starting at `0.2.0rc1` / tag `v0.2.0-rc.1`.)
+
+[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.1...HEAD
+[0.2.0-rc.1]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.1
 [1.0.0]: https://github.com/whoisshahab/Frappe-White-Label/releases/tag/v1.0.0
