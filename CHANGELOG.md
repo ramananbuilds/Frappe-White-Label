@@ -8,6 +8,42 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.4] - 2026-12-28 (Prerelease)
+
+Fourth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release** until staging-only checks pass.
+
+### Fixed
+
+- **Self-hosted Pilot billing HTTP 417 guard (`white_label/boot.py`):** Suppresses
+  `cloud_settings.enabled` on non-FC sites when `provider=frappe_cloud`,
+  `account_url` is unset, and `server_url` is a local/loopback/RFC1918/placeholder
+  endpoint (e.g. `http://pilot-admin.local`). Preserves genuine Frappe Cloud sites,
+  custom providers, embeds with `account_url`, and explicit
+  `site_config.white_label_allow_cloud_settings: 1` opt-in.
+- **Desktop Icon identification & teardown (`ui_overrides.js`):** Extends
+  `resolveDeskIconAppKey()` to check `original_title`, `boot.apps_data.apps`, and
+  canonical app-label fallbacks while preserving custom uploaded URLs; removes
+  injected `style[data-wl]` elements cleanly in `cleanupUiOverrides()`.
+- **Settings audit fixes (`Stage 2E.1`):**
+  - Wires `extra_app_include_js` and `extra_app_include_css` via deduplicated,
+    URL-validated `installExtraAssets()` in `white_label.bundle.js` and
+    `white_label_web.bundle.js`.
+  - Applies `hide_powered_by` CSS on Login/Portal pages in `white_label_web.bundle.js`.
+  - Optimizes `login_logo`, `navbar_logo`, `dark_logo`, `email_logo`, and
+    `print_logo` derivatives with preserved aspect ratio (`square_pad=False`).
+  - Expands `svg_under_files` warnings to all 11 image fields and adds
+    `private_files` warnings in `as_payload()` and `diagnose()`.
+  - Adds non-destructive `validate()` on `WhiteLabelSettings` and
+    `AppBrandingConfig` (unsafe URL schemes, invalid regexes, SPA route prefixes,
+    non-blocking SVG/private-file warnings).
+- **Admin usability:** Adds `white_label_settings.js` (Tools menu: Diagnostics,
+  Sync Installed Apps, Refresh Image Cache, Clear Branding Cache + live asset
+  warning banners) and `app_branding_config.js` (icon guidance + warning banner).
+- **Tests & CI:** Adds `test_white_label_stage2e.py`, updates
+  `test_white_label_rc2.py` and `test_js_overrides.mjs`, and runs both `rc2` and
+  `stage2e` modules explicitly in `.github/workflows/ci.yml`.
+
 ## [0.2.0-rc.3] - 2026-12-28 (Prerelease)
 
 Third release candidate for multi-tenant Frappe v15 & v16 white-label branding.
