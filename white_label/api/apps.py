@@ -117,13 +117,19 @@ def diagnose() -> dict:
 				and is_svg_url(row.get("custom_logo"))
 			),
 		})
+	from white_label import __version__ as wl_version
+
 	return {
+		"version": wl_version,
 		"enabled": bool(payload.get("enabled")),
 		"brand_name": payload.get("brand_name"),
 		"product_name": payload.get("product_name"),
 		"otp_issuer_name": frappe.db.get_single_value("System Settings", "otp_issuer_name"),
 		"disabled_spa_apps": payload.get("disabled_spa_apps") or [],
 		"svg_warnings": ((payload.get("assets") or {}).get("svg_under_files") or []),
+		"private_file_warnings": ((payload.get("assets") or {}).get("private_files") or []),
+		"extra_js_count": len((payload.get("advanced") or {}).get("extra_js") or []),
+		"extra_css_count": len((payload.get("advanced") or {}).get("extra_css") or []),
 		"apps": apps_report,
 	}
 

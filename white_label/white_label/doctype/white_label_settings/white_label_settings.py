@@ -92,6 +92,62 @@ def _sync_reversible_single(
 
 
 class WhiteLabelSettings(Document):
+	def validate(self):
+		"""Validate URLs, regexes, and warn on SVG-under-/files or private assets."""
+		import re
+
+		from white_label.utils.assets import is_private_file_url
+
+		for fname in ("support_url", "docs_url", "website_url", "font_import_url"):
+			val = (getattr(self, fname, None) or "").strip()
+			if val and not is_safe_asset_url(val, allow_external=True, allow_private=False):
+				frappe.throw(f"Unsafe or invalid URL in '{fname}'. Use http(s):// or a site-relative /path.")
+
+		for row in getattr(self, "global_text_replacements", None) or []:
+			if getattr(row, "is_regex", 0) and getattr(row, "find", None):
+				try:
+					re.compile(row.find)
+				except re.error as exc:
+					frappe.throw(f"Invalid regex in Global Text Replacements ({row.find!r}): {exc}")
+
+		for row in getattr(self, "blocked_url_patterns", None) or []:
+			if getattr(row, "match_type", None) == "regex" and getattr(row, "pattern", None):
+				try:
+					re.compile(row.pattern)
+				except re.error as exc:
+					frappe.throw(f"Invalid regex in Blocked URL Patterns ({row.pattern!r}): {exc}")
+			if getattr(row, "action", None) == "redirect":
+				target = (getattr(row, "redirect_to", None) or "").strip()
+				if target and not is_safe_asset_url(target, allow_external=True, allow_private=False):
+					frappe.throw(f"Unsafe redirect_to URL in Blocked URL Patterns: {target!r}")
+
+		for fname in (
+			"global_logo", "square_icon", "dark_logo", "login_logo", "navbar_logo",
+			"global_favicon", "pwa_icon", "splash_image", "login_background",
+			"email_logo", "print_logo",
+		):
+			val = getattr(self, fname, None)
+			if not val:
+				continue
+			if is_private_file_url(val):
+				try:
+					frappe.msgprint(
+						f"'{fname}' points to a private file ({val}). Public branding assets should be stored under /files/ so guests and login pages can load them.",
+						indicator="orange",
+						alert=True,
+					)
+				except Exception:
+					pass
+			elif str(val).startswith("/files/") and is_svg_url(val):
+				try:
+					frappe.msgprint(
+						f"'{fname}' uses an SVG under /files/ ({val}). Some production Nginx setups force download headers on /files/*.svg; prefer PNG or WebP.",
+						indicator="orange",
+						alert=True,
+					)
+				except Exception:
+					pass
+
 	def on_update(self):
 		frappe.cache().delete_key(CACHE_KEY)
 		# Distinguish intentional admin opt-out from missing/legacy migrated zero.
@@ -277,17 +333,26 @@ class WhiteLabelSettings(Document):
 		favicon = safe_public_asset_url(self.global_favicon) or square_icon or pwa_icon
 		splash = safe_public_asset_url(self.splash_image) or square_icon or pwa_icon or logo
 
-		svg_warning_fields = []
-		for fname, val in (
+		all_image_fields = (
 			("global_logo", self.global_logo),
 			("square_icon", getattr(self, "square_icon", None)),
+			("dark_logo", getattr(self, "dark_logo", None)),
+			("login_logo", getattr(self, "login_logo", None)),
+			("navbar_logo", getattr(self, "navbar_logo", None)),
 			("global_favicon", self.global_favicon),
 			("pwa_icon", getattr(self, "pwa_icon", None)),
+			("splash_image", getattr(self, "splash_image", None)),
+			("login_background", getattr(self, "login_background", None)),
 			("email_logo", getattr(self, "email_logo", None)),
 			("print_logo", getattr(self, "print_logo", None)),
-		):
+		)
+		svg_warning_fields = []
+		private_warning_fields = []
+		for fname, val in all_image_fields:
 			if val and str(val).startswith("/files/") and is_svg_url(val):
 				svg_warning_fields.append(fname)
+			if val and str(val).strip().lower().startswith("/private/"):
+				private_warning_fields.append(fname)
 
 		return {
 			"enabled": bool(self.enabled),
@@ -314,6 +379,7 @@ class WhiteLabelSettings(Document):
 				"splash": splash,
 				"login_background": safe_public_asset_url(self.login_background),
 				"svg_under_files": svg_warning_fields,
+				"private_files": private_warning_fields,
 			},
 			"visibility": {
 				"hide_about_dialog": bool(self.hide_about_dialog),

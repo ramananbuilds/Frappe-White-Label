@@ -1,7 +1,7 @@
 // Website / login / portal entry.
 // Server-side update_website_context already renders the logo, splash_image,
 // favicon, and brand_html before first paint; this enhances dynamic surfaces.
-import { getConfig, getMergedTextReplacements } from "./modules/config";
+import { getConfig, getMergedTextReplacements, installExtraAssets } from "./modules/config";
 import { installTextReplacer } from "./modules/text_replacer";
 import { installLinkBlocker } from "./modules/link_blocker";
 import { installTheme } from "./modules/theme";
@@ -58,6 +58,14 @@ async function start() {
 
 	const css = (config.advanced && config.advanced.custom_css) || "";
 	ensureStyleTag("custom", css);
+
+	// Hide "Powered by" footer on Login/Portal pages when enabled.
+	if (config.visibility && config.visibility.hide_powered_by) {
+		ensureStyleTag("web-visibility", ".powered, .powered-by, [class*='powered-by'], .footer-powered{display:none !important;}");
+	} else {
+		ensureStyleTag("web-visibility", "");
+	}
+	installExtraAssets(config);
 }
 
 if (document.readyState === "loading") {

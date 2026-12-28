@@ -159,18 +159,24 @@ def generate_all_derivatives() -> dict[str, str]:
 		icon_src = getattr(wls, "square_icon", None) or getattr(wls, "global_favicon", None) or getattr(wls, "global_logo", None)
 		pwa_src = getattr(wls, "pwa_icon", None) or icon_src
 		jobs = [
-			(icon_src, "icon_16", "icon_16"),
-			(icon_src, "icon_32", "icon_32"),
-			(icon_src, "icon_48", "icon_48"),
-			(getattr(wls, "global_favicon", None) or icon_src, "favicon", "favicon"),
-			(icon_src, "icon", "icon"),
-			(pwa_src, "pwa_192", "pwa_192"),
-			(pwa_src, "pwa_512", "pwa_512"),
-			(getattr(wls, "splash_image", None), "splash", "splash"),
+			(icon_src, "icon_16", "icon_16", True),
+			(icon_src, "icon_32", "icon_32", True),
+			(icon_src, "icon_48", "icon_48", True),
+			(getattr(wls, "global_favicon", None) or icon_src, "favicon", "favicon", True),
+			(icon_src, "icon", "icon", True),
+			(pwa_src, "pwa_192", "pwa_192", True),
+			(pwa_src, "pwa_512", "pwa_512", True),
+			(getattr(wls, "splash_image", None), "splash", "splash", False),
+			(getattr(wls, "global_logo", None), "icon", "global_logo", False),
+			(getattr(wls, "dark_logo", None), "icon", "dark_logo", False),
+			(getattr(wls, "navbar_logo", None), "icon", "navbar_logo", False),
+			(getattr(wls, "login_logo", None), "splash", "login_logo", False),
+			(getattr(wls, "email_logo", None), "splash", "email_logo", False),
+			(getattr(wls, "print_logo", None), "splash", "print_logo", False),
 		]
-		for orig, kind, label in jobs:
+		for orig, kind, label, sq in jobs:
 			if orig:
-				der = get_optimized_asset_url(orig, kind=kind, generate=True)
+				der = get_optimized_asset_url(orig, kind=kind, generate=True, square_pad=sq)
 				if der and der != orig:
 					generated[f"White Label Settings.{label}"] = der
 	except Exception:

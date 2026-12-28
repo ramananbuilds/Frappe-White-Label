@@ -57,12 +57,14 @@ jobs:
           python -m unittest white_label.tests.test_white_label_phase3 -v
           python -m unittest white_label.tests.test_white_label_phase3_1 -v
           python -m unittest white_label.tests.test_white_label_phase3_2 -v
+          python -m unittest white_label.tests.test_white_label_rc2 -v
+          python -m unittest white_label.tests.test_white_label_stage2e -v
 
       - name: Standalone Python tests (explicit + reversed order + automatic discovery)
         run: |
           set -e
-          python -m unittest white_label.tests.test_white_label_unit white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3_2 -v
-          python -m unittest white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_unit -v
+          python -m unittest white_label.tests.test_white_label_unit white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_stage2e -v
+          python -m unittest white_label.tests.test_white_label_stage2e white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_unit -v
           python -m unittest discover -s white_label/tests -p "test_white_label*.py" -v
 
       - name: Standalone JS override regression tests (esbuild)
@@ -153,3 +155,5 @@ jobs:
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3_1
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3_2
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc2
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_stage2e

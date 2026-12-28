@@ -61,3 +61,42 @@ export function debug(config, ...args) {
 		console.debug("[white_label]", ...args);
 	}
 }
+
+export function installExtraAssets(config) {
+	if (typeof document === "undefined" || !document.head) return;
+	const adv = (config && config.enabled && config.advanced) || {};
+	const jsUrls = Array.isArray(adv.extra_js) ? adv.extra_js : [];
+	const cssUrls = Array.isArray(adv.extra_css) ? adv.extra_css : [];
+	const safeUrl = (u) => {
+		if (!u || typeof u !== "string") return false;
+		const s = u.trim();
+		if (!s || /[\r\n\0]/.test(s)) return false;
+		if (s.startsWith("/") && !s.startsWith("//")) return !s.toLowerCase().startsWith("/private/");
+		try {
+			const p = new URL(s, window.location.origin);
+			return (p.protocol === "https:" || p.protocol === "http:") && !p.pathname.toLowerCase().startsWith("/private/");
+		} catch (e) {
+			return false;
+		}
+	};
+	for (const url of cssUrls) {
+		if (!safeUrl(url)) continue;
+		if (document.head.querySelector(`link[data-wl-extra-css="${url.replace(/"/g, '\\"')}"]`)) continue;
+		const link = document.createElement("link");
+		link.rel = "stylesheet";
+		link.href = url;
+		link.setAttribute("data-wl-extra-css", url);
+		document.head.appendChild(link);
+		debug(config, "loaded extra css", url);
+	}
+	for (const url of jsUrls) {
+		if (!safeUrl(url)) continue;
+		if (document.head.querySelector(`script[data-wl-extra-js="${url.replace(/"/g, '\\"')}"]`)) continue;
+		const script = document.createElement("script");
+		script.src = url;
+		script.defer = true;
+		script.setAttribute("data-wl-extra-js", url);
+		document.head.appendChild(script);
+		debug(config, "loaded extra js", url);
+	}
+}

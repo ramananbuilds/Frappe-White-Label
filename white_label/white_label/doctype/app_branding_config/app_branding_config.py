@@ -4,11 +4,42 @@ from frappe.model.document import Document
 
 class AppBrandingConfig(Document):
 	def validate(self):
+		from white_label.utils.assets import is_private_file_url, is_safe_asset_url, is_svg_url
+
 		if self.app_name and self.app_name not in frappe.get_installed_apps():
 			frappe.throw(
 				f"App '{self.app_name}' is not installed on this site. "
 				"Only installed apps can have branding configuration."
 			)
+		if getattr(self, "is_spa", 0) and getattr(self, "spa_route_prefix", None):
+			prefix = self.spa_route_prefix.strip()
+			if not prefix.startswith("/"):
+				frappe.throw(f"SPA Route Prefix must start with '/' (got {prefix!r}).")
+		home_route = (getattr(self, "custom_home_route", None) or "").strip()
+		if home_route and not is_safe_asset_url(home_route, allow_external=False, allow_private=False):
+			frappe.throw(f"Invalid Custom Home Route: {home_route!r}. Use a site-relative path starting with '/'.")
+		for fname in ("custom_logo", "custom_favicon"):
+			val = getattr(self, fname, None)
+			if not val:
+				continue
+			if is_private_file_url(val):
+				try:
+					frappe.msgprint(
+						f"'{fname}' uses a private file ({val}). Use a public /files/ image for reliable icon rendering.",
+						indicator="orange",
+						alert=True,
+					)
+				except Exception:
+					pass
+			elif str(val).startswith("/files/") and is_svg_url(val):
+				try:
+					frappe.msgprint(
+						f"'{fname}' uses an SVG under /files/ ({val}). Prefer PNG or WebP for production Nginx compatibility.",
+						indicator="orange",
+						alert=True,
+					)
+				except Exception:
+					pass
 
 	def on_update(self):
 		frappe.cache().delete_key("white_label:bootinfo")

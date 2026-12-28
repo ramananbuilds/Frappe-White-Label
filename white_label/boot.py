@@ -260,6 +260,60 @@ def _mutate_apps_data_entry(item: dict, apps_payload: dict, global_logo: str | N
 	return item
 
 
+def _is_local_or_placeholder_host(url: str) -> bool:
+	"""Return True for loopback, RFC1918, .local, or .localhost placeholder endpoints."""
+	import ipaddress
+	from urllib.parse import urlparse
+
+	if not url:
+		return False
+	try:
+		host = (urlparse(url).hostname or "").strip().lower().rstrip(".")
+	except Exception:
+		return False
+	if not host:
+		return False
+	if host in ("localhost", "pilot-admin.local") or host.endswith((".localhost", ".local")):
+		return True
+	try:
+		ip = ipaddress.ip_address(host)
+		return bool(ip.is_private or ip.is_loopback or ip.is_link_local)
+	except ValueError:
+		return False
+
+
+def _should_suppress_cloud_settings(cs: dict, bootinfo) -> bool:
+	"""Return True when Frappe Cloud billing UI should be suppressed on a self-hosted site.
+
+	Never affects genuine Frappe Cloud sites (is_fc_site=1) or sites that explicitly
+	opt in via site_config `white_label_allow_cloud_settings: 1`.
+	"""
+	if not isinstance(cs, dict) or not cs.get("enabled"):
+		return False
+	if _get_field(bootinfo, "is_fc_site"):
+		return False
+	try:
+		if getattr(frappe, "conf", None) and frappe.conf.get("white_label_allow_cloud_settings"):
+			return False
+	except Exception:
+		pass
+
+	server_url = _safe_str(cs.get("server_url")).lower()
+	is_vendor_fc_url = any(dom in server_url for dom in ("frappecloud.com", "frappe.io"))
+	has_pilot_bundle = bool(cs.get("bundle"))
+	provider = _safe_str(cs.get("provider") or "frappe_cloud").lower()
+	account_url = _safe_str(cs.get("account_url"))
+
+	if is_vendor_fc_url or not has_pilot_bundle:
+		return True
+	# Self-hosted Pilot writes pilot-admin.local / 127.0.0.1 with provider=frappe_cloud
+	# and account_url=None even when no central billing endpoint is reachable, causing
+	# Desk billing.bundle.js to fire an unused cloud_settings.get_billing HTTP 417.
+	if provider == "frappe_cloud" and not account_url and _is_local_or_placeholder_host(server_url):
+		return True
+	return False
+
+
 def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	# Each subsystem is isolated so a single broken app or field can NEVER
 	# disable white_label across the rest of Desk.
@@ -350,20 +404,15 @@ def _mutate_bootinfo(bootinfo, payload: dict) -> None:
 	if visibility.get("hide_onboarding_tours"):
 		_set_field(bootinfo, "onboarding_tours", [])
 
-	# 6. Prevent Frappe Cloud-only billing prompts on self-hosted sites WITHOUT
-	#    disabling legitimate Pilot Cloud Settings embeds. Only suppresses
-	#    cloud_settings.enabled when is_fc_site is falsy AND either:
-	#      (a) server_url points at frappecloud.com / frappe.io, or
-	#      (b) no Pilot embed bundle is configured.
+	# 6. Prevent Frappe Cloud-only billing prompts (and unused get_billing HTTP 417)
+	#    on self-hosted sites WITHOUT interfering with genuine Frappe Cloud sites
+	#    or explicitly configured Pilot Cloud Settings embeds (account_url set,
+	#    custom provider, or site_config `white_label_allow_cloud_settings: 1`).
 	cs = _get_field(bootinfo, "cloud_settings")
-	if isinstance(cs, dict) and cs.get("enabled") and not _get_field(bootinfo, "is_fc_site"):
-		server_url = _safe_str(cs.get("server_url")).lower()
-		is_vendor_fc_url = any(dom in server_url for dom in ("frappecloud.com", "frappe.io"))
-		has_pilot_bundle = bool(cs.get("bundle"))
-		if is_vendor_fc_url or not has_pilot_bundle:
-			cs_copy = dict(cs)
-			cs_copy["enabled"] = False
-			_set_field(bootinfo, "cloud_settings", cs_copy)
+	if _should_suppress_cloud_settings(cs, bootinfo):
+		cs_copy = dict(cs)
+		cs_copy["enabled"] = False
+		_set_field(bootinfo, "cloud_settings", cs_copy)
 
 
 def update_website_context(context) -> None:
@@ -413,16 +462,20 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 	assets = global_payload.get("assets")
 	if isinstance(assets, dict):
 		global_payload["original_assets"] = dict(assets)
-		if assets.get("logo"):
-			assets["logo"] = get_optimized_asset_url(assets["logo"], kind="icon", square_pad=False)
-		if assets.get("square_icon"):
-			assets["square_icon"] = get_optimized_asset_url(assets["square_icon"], kind="icon", square_pad=True)
-		if assets.get("pwa_icon"):
-			assets["pwa_icon"] = get_optimized_asset_url(assets["pwa_icon"], kind="pwa_192", square_pad=True)
-		if assets.get("favicon"):
-			assets["favicon"] = get_optimized_asset_url(assets["favicon"], kind="favicon")
-		if assets.get("splash"):
-			assets["splash"] = get_optimized_asset_url(assets["splash"], kind="splash")
+		for key, kind, sq in (
+			("logo", "icon", False),
+			("dark_logo", "icon", False),
+			("login_logo", "splash", False),
+			("navbar_logo", "icon", False),
+			("email_logo", "splash", False),
+			("print_logo", "splash", False),
+			("square_icon", "icon", True),
+			("pwa_icon", "pwa_192", True),
+			("favicon", "favicon", True),
+			("splash", "splash", False),
+		):
+			if assets.get(key):
+				assets[key] = get_optimized_asset_url(assets[key], kind=kind, square_pad=sq)
 
 	for app_name, cfg in apps_payload.items():
 		if not isinstance(cfg, dict):
