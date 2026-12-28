@@ -131,6 +131,42 @@ SPA_DEFAULTS: dict[str, dict] = {
 		],
 		"logo_replace": [],
 	},
+	"hrms": {
+		"route_prefix": "/hrms",
+		"hide_about": [
+			"[data-modal='about']",
+		],
+		"hide_help": [
+			"a[href*='docs.frappe.io/hr']",
+			"a[href*='frappe.io/hr']",
+		],
+		"hide_onboarding": [
+			".onboarding",
+			".driver-popover",
+		],
+		"hide_extra": [
+			"a[href*='github.com/frappe']",
+		],
+		"logo_replace": [
+			"img[src*='/hrms/images/frappe-hr-logo']",
+		],
+	},
+	"wiki": {
+		"route_prefix": "/wiki-app",
+		"hide_about": [
+			"[data-modal='about']",
+		],
+		"hide_help": [
+			"a[href*='docs.frappe.io/wiki']",
+		],
+		"hide_extra": [
+			"a[href*='github.com/frappe']",
+		],
+		"logo_replace": [
+			"img[src*='/wiki/images/frappe-wiki-logo']",
+			"img[src*='/wiki/images/frappe-wiki-favicon']",
+		],
+	},
 	"lms": {
 		"route_prefix": "/lms",
 		"hide_about": [

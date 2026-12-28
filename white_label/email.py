@@ -70,71 +70,139 @@ def strip_standard_email_footer(message: str | None) -> str:
 	if "via_em" in out.lower():
 		out = _QP_VIA_FOOTER_LINK_RE.sub("", out)
 
-	# Strip plain-text "Sent via\nERPNext" / "Sent via Frappe" and bare via_email_footer URL lines.
+	# Strip plain-text "Sent via\nERPNext" / "Sent via Frappe", bare via_email_footer URL lines,
+	# and stray empty parentheses left behind when HTML links are flattened to text/plain.
 	out = re.sub(
 		r"(?im)^[ \t]*sent[ \t]+via[ \t]*\r?\n[ \t]*(?:erpnext|frappe[^\r\n]*|https?://[^\s]*via_email_footer[^\s]*)[ \t]*\r?\n?",
 		"",
 		out,
 	)
 	out = re.sub(
-		r"(?im)^[ \t]*sent[ \t]+via[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk))?)[ \t]*\r?\n?",
+		r"(?im)^[ \t]*sent[ \t]+via[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*\r?\n?",
 		"",
 		out,
 	)
+	out = re.sub(r"(?im)[ \t]*\(\s*https?://[^\s)]*source=via_email_footer[^\s)]*\s*\)", "", out)
 	out = re.sub(r"(?im)https?://[^\s<>\"']*source=via_email_footer[^\s<>\"']*", "", out)
 	out = re.sub(r"(?im)^[ \t]*sent[ \t]+via[ \t]*\r?\n?", "", out)
+	# Remove empty / dangling lone "(" lines produced strictly after stripping a promotional footer.
+	out = re.sub(r"(?m)^[ \t]*\(\s*\)[ \t]*\r?\n?", "", out)
+	out = re.sub(r"(?m)^[ \t]*\([ \t]*\r?\n?", "", out)
 	return out
 
 
-def _transform_mime_message(raw: str, *, strip_footer: bool, replace_enabled: bool) -> str:
-	"""Decode MIME text/plain and text/html parts (handles quoted-printable/base64 wraps)."""
+def _is_protected_attachment_or_embedded(part: email.message.Message) -> bool:
+	"""Return True for any attachment, inline asset, named part, or embedded message."""
+	ct = (part.get_content_type() or "").lower()
+	if ct.startswith(("message/", "application/", "image/", "audio/", "video/", "font/")):
+		return True
+	disp = (part.get_content_disposition() or "").lower()
+	if disp == "attachment":
+		return True
+	if part.get_filename():
+		return True
+	if part.get_param("name", header="Content-Type"):
+		return True
+	if part.get("Content-ID"):
+		return True
+	return False
+
+
+def _is_protected_multipart(part: email.message.Message) -> bool:
+	"""Return True for signed/encrypted containers whose bytes must never be altered."""
+	ct = (part.get_content_type() or "").lower()
+	return ct in ("multipart/signed", "multipart/encrypted", "multipart/report")
+
+
+def _transform_mime_part(
+	part: email.message.Message,
+	*,
+	strip_footer: bool,
+	replace_enabled: bool,
+	email_logo: str | None = None,
+) -> bool:
+	"""Recursively rewrite ONLY intended outgoing email body parts.
+
+	Preserves attachments (text/html/binary/inline), embedded messages,
+	signed/encrypted subtrees, filenames, Content-IDs, and original encodings
+	byte-for-byte.
+	"""
+	if _is_protected_attachment_or_embedded(part) or _is_protected_multipart(part):
+		return False
+
+	if part.is_multipart():
+		payload = part.get_payload()
+		if not isinstance(payload, list):
+			return False
+		changed = False
+		for child in payload:
+			if isinstance(child, email.message.Message):
+				if _transform_mime_part(
+					child,
+					strip_footer=strip_footer,
+					replace_enabled=replace_enabled,
+					email_logo=email_logo,
+				):
+					changed = True
+		return changed
+
+	ct = (part.get_content_type() or "").lower()
+	if ct not in ("text/plain", "text/html"):
+		return False
+
+	payload_bytes = part.get_payload(decode=True)
+	if payload_bytes is None:
+		return False
+	charset = part.get_content_charset() or "utf-8"
+	try:
+		text = payload_bytes.decode(charset, errors="replace")
+	except LookupError:
+		charset = "utf-8"
+		text = payload_bytes.decode("utf-8", errors="replace")
+
+	updated = text
+	if strip_footer:
+		updated = strip_standard_email_footer(updated)
+	if email_logo and ct == "text/html":
+		updated = _rewrite_email_logo(updated, email_logo)
+	if replace_enabled:
+		updated = apply_replacements_html(updated) if ct == "text/html" else apply_replacements(updated)
+
+	if updated == text:
+		return False
+
+	orig_cte = (part.get("Content-Transfer-Encoding") or "").lower()
+	del part["Content-Transfer-Encoding"]
+	part.set_payload(updated.encode(charset))
+	if orig_cte == "base64":
+		email.encoders.encode_base64(part)
+	else:
+		email.encoders.encode_quopri(part)
+	return True
+
+
+def _transform_mime_message(raw: str, *, strip_footer: bool, replace_enabled: bool, email_logo: str | None = None) -> str:
+	"""Decode MIME body parts only; preserve attachments, inline parts, and signed subtrees byte-for-byte."""
 	if "\n\n" not in raw and "\r\n\r\n" not in raw:
 		out = strip_standard_email_footer(raw) if strip_footer else raw
+		if email_logo:
+			out = _rewrite_email_logo(out, email_logo)
 		return apply_replacements_html(out) if replace_enabled else out
 
 	try:
 		msg = email.message_from_string(raw)
 	except Exception:
 		out = strip_standard_email_footer(raw) if strip_footer else raw
+		if email_logo:
+			out = _rewrite_email_logo(out, email_logo)
 		return apply_replacements_html(out) if replace_enabled else out
 
-	if not msg.is_multipart() and msg.get_content_type() not in ("text/plain", "text/html"):
-		return raw
-
-	changed = False
-	for part in msg.walk():
-		if part.is_multipart():
-			continue
-		ct = part.get_content_type()
-		if ct not in ("text/plain", "text/html"):
-			continue
-		payload_bytes = part.get_payload(decode=True)
-		if payload_bytes is None:
-			continue
-		charset = part.get_content_charset() or "utf-8"
-		try:
-			text = payload_bytes.decode(charset, errors="replace")
-		except LookupError:
-			charset = "utf-8"
-			text = payload_bytes.decode("utf-8", errors="replace")
-
-		updated = text
-		if strip_footer:
-			updated = strip_standard_email_footer(updated)
-		if replace_enabled:
-			updated = apply_replacements_html(updated) if ct == "text/html" else apply_replacements(updated)
-
-		if updated != text:
-			orig_cte = (part.get("Content-Transfer-Encoding") or "").lower()
-			del part["Content-Transfer-Encoding"]
-			part.set_payload(updated.encode(charset))
-			if orig_cte == "base64":
-				email.encoders.encode_base64(part)
-			else:
-				email.encoders.encode_quopri(part)
-			changed = True
-
-	if not changed:
+	if not _transform_mime_part(
+		msg,
+		strip_footer=strip_footer,
+		replace_enabled=replace_enabled,
+		email_logo=email_logo,
+	):
 		return raw
 
 	# Preserve CRLF line endings when original message used CRLF.
@@ -164,10 +232,43 @@ def _strip_footer_enabled() -> bool:
 		return False
 
 
+def _email_logo_url() -> str | None:
+	try:
+		from white_label.utils.assets import safe_public_asset_url
+
+		s = frappe.get_cached_doc("White Label Settings")
+		if not s.enabled or not getattr(s, "email_branding_enabled", 1):
+			return None
+		logo = safe_public_asset_url(getattr(s, "email_logo", None)) or safe_public_asset_url(getattr(s, "global_logo", None))
+		if logo and logo.startswith("/"):
+			try:
+				from frappe.utils import get_url
+
+				return get_url(logo)
+			except Exception:
+				return logo
+		return logo
+	except Exception:
+		return None
+
+
+_UPSTREAM_EMAIL_LOGO_RE = re.compile(
+	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk)/[^"\']*(?:logo|favicon|framework|desk)[^"\']*(["\'])',
+	re.IGNORECASE,
+)
+
+
+def _rewrite_email_logo(markup: str, logo_url: str | None) -> str:
+	if not logo_url or not markup or "<img" not in markup.lower():
+		return markup
+	return _UPSTREAM_EMAIL_LOGO_RE.sub(rf"\g<1>{logo_url}\g<2>", markup)
+
+
 def apply_to_email_queue(doc, method=None) -> None:
 	strip_footer = _strip_footer_enabled()
 	replace_enabled = _enabled()
-	if not strip_footer and not replace_enabled:
+	email_logo = _email_logo_url()
+	if not strip_footer and not replace_enabled and not email_logo:
 		return
 	try:
 		if doc.message:
@@ -175,6 +276,7 @@ def apply_to_email_queue(doc, method=None) -> None:
 				doc.message,
 				strip_footer=strip_footer,
 				replace_enabled=replace_enabled,
+				email_logo=email_logo,
 			)
 		if replace_enabled:
 			if doc.sender:

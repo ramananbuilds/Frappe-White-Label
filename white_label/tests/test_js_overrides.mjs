@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { filterDropdownOptions } from "../public/js/modules/ui_overrides.js";
+import { filterDropdownOptions, installUiOverrides, cleanupUiOverrides } from "../public/js/modules/ui_overrides.js";
 import {
 	isGenericSupportLabel,
 	isUpstreamCommunityLabel,
@@ -80,5 +80,61 @@ assert.equal(resolveApprovedSupport({ support_url: "https://support.frappe.io" }
 assert.equal(isUpstreamDocsLabel("Documentation"), true);
 assert.equal(isGenericSupportLabel("Support"), true);
 assert.equal(isUpstreamCommunityLabel("Frappe Cloud"), true);
+
+// 4. Regression: installUiOverrides must NEVER falsify frappe.boot.setup_complete
+//    or overwrite frappe.setup.show (prevents infinite /desk <-> setup-wizard loop).
+const origDocument = globalThis.document;
+const origFrappe = globalThis.frappe;
+const styleMap = new Map();
+const noop = () => {};
+const fakeEl = () => ({
+	nodeType: 1,
+	dataset: {},
+	children: [],
+	style: { setProperty: noop },
+	textContent: "",
+	matches: () => false,
+	querySelectorAll: () => [],
+	querySelector: () => null,
+	closest: () => null,
+	getAttribute: () => null,
+	setAttribute: noop,
+	remove: function () { styleMap.delete(this.dataset.wl); },
+});
+globalThis.document = {
+	documentElement: { getAttribute: () => "light" },
+	head: {
+		querySelector: (sel) => {
+			const m = sel.match(/data-wl="([^"]+)"/);
+			return m ? styleMap.get(m[1]) || null : null;
+		},
+		appendChild: (el) => { if (el.dataset?.wl) styleMap.set(el.dataset.wl, el); },
+	},
+	body: fakeEl(),
+	createElement: () => fakeEl(),
+	querySelectorAll: () => [],
+};
+const origShow = function originalSetupShow() { return "shown"; };
+globalThis.frappe = {
+	boot: { setup_complete: 0, onboarding_tours: [{ name: "Tour" }], app_data: [] },
+	setup: { show: origShow },
+	ui: { toolbar: {}, misc: {} },
+};
+globalThis.MutationObserver = class { observe() {} disconnect() {} };
+try {
+	installUiOverrides({
+		enabled: true,
+		brand_name: "Test",
+		visibility: { hide_setup_wizard: true, hide_onboarding_tours: true },
+		assets: {},
+	});
+	assert.equal(globalThis.frappe.boot.setup_complete, 0, "setup_complete must remain 0");
+	assert.equal(globalThis.frappe.setup.show, origShow, "frappe.setup.show must not be replaced");
+	assert.deepEqual(globalThis.frappe.boot.onboarding_tours, [], "onboarding_tours should be cleared independently");
+} finally {
+	cleanupUiOverrides();
+	globalThis.document = origDocument;
+	globalThis.frappe = origFrappe;
+}
 
 console.log("test_js_overrides.mjs: ALL PASSED");

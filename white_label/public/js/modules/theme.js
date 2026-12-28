@@ -3,6 +3,7 @@ import { isSafeAssetUrl, sanitizeCss } from "./logo_map";
 
 const FRAPPE_VAR_ALIASES = {
 	"--wl-primary": ["--primary", "--primary-color", "--text-on-blue", "--btn-primary-bg"],
+	"--wl-secondary": ["--secondary-color"],
 	"--wl-text": ["--text-color"],
 	"--wl-link": ["--link-color"],
 	"--wl-bg": ["--bg-color", "--gray-50"],
@@ -76,6 +77,9 @@ function buildComponentRules(vars) {
 	if (vars["--wl-primary"]) {
 		rules.push(`.btn-primary, .btn-primary:focus { background-color: var(--wl-primary) !important; border-color: var(--wl-primary) !important; }`);
 		rules.push(`a, .text-primary { color: var(--wl-link, var(--wl-primary)); }`);
+	}
+	if (vars["--wl-secondary"]) {
+		rules.push(`.wl-secondary, .nav-tabs .nav-link.active { border-bottom-color: var(--wl-secondary); }`);
 	}
 	return rules.join("\n");
 }

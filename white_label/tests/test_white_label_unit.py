@@ -13,83 +13,9 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 
-def _ensure_fake_frappe():
-	"""Install a lightweight fake `frappe` module only if real Frappe isn't installed."""
-	if "frappe" in sys.modules:
-		return False
+from white_label.tests._frappe_stub import ensure_frappe_stub
 
-	fake_frappe = types.ModuleType("frappe")
-	fake_local = types.SimpleNamespace()
-	fake_cache_store: dict = {}
-
-	class FakeCache:
-		def get_value(self, key):
-			return fake_cache_store.get(key)
-
-		def set_value(self, key, value, expires_in_sec=None):
-			fake_cache_store[key] = value
-
-		def delete_key(self, key):
-			fake_cache_store.pop(key, None)
-
-	def whitelist(allow_guest=False, xss_safe=False, methods=None):
-		if not methods:
-			allowed = ("GET", "POST", "PUT", "DELETE", "QUERY")
-		elif isinstance(methods, str):
-			allowed = (methods,)
-		else:
-			allowed = tuple(methods)
-		if "GET" in allowed and "QUERY" not in allowed:
-			allowed = (*allowed, "QUERY")
-
-		def deco(fn):
-			fake_frappe.whitelisted.add(fn)
-			fake_frappe.allowed_http_methods_for_whitelisted_func[fn] = allowed
-			if allow_guest:
-				fake_frappe.guest_methods.add(fn)
-			return fn
-
-		return deco
-
-	fake_frappe.local = fake_local
-	fake_frappe.response = {}
-	fake_frappe.whitelisted = set()
-	fake_frappe.guest_methods = set()
-	fake_frappe.allowed_http_methods_for_whitelisted_func = {}
-	fake_frappe.whitelist = whitelist
-	fake_frappe.cache = lambda: FakeCache()
-	fake_frappe.log_error = MagicMock()
-	fake_frappe.only_for = MagicMock()
-	fake_frappe.get_cached_doc = MagicMock()
-	fake_frappe.get_doc = MagicMock()
-	fake_frappe.get_single = MagicMock()
-	fake_frappe.get_all = MagicMock(return_value=[])
-	fake_frappe.get_installed_apps = MagicMock(return_value=["frappe", "erpnext", "hrms", "crm", "helpdesk", "white_label"])
-	fake_frappe.get_website_settings = MagicMock(return_value=None)
-	fake_frappe.get_system_settings = MagicMock(return_value=None)
-	fake_frappe.db = types.SimpleNamespace(exists=MagicMock(return_value=True), commit=MagicMock())
-	fake_frappe.as_json = json.dumps
-
-	class FakeDocument:
-		pass
-
-	fake_model = types.ModuleType("frappe.model")
-	fake_doc = types.ModuleType("frappe.model.document")
-	fake_doc.Document = FakeDocument
-	fake_utils = types.ModuleType("frappe.utils")
-	fake_utils.get_assets_json = MagicMock(return_value={
-		"white_label_spa.bundle.js": "white_label/dist/js/white_label_spa.bundle.ABC123.js",
-		"white_label.bundle.css": "/assets/white_label/dist/css/white_label.bundle.DEF456.css",
-	})
-
-	sys.modules["frappe"] = fake_frappe
-	sys.modules["frappe.model"] = fake_model
-	sys.modules["frappe.model.document"] = fake_doc
-	sys.modules["frappe.utils"] = fake_utils
-	return True
-
-
-_USING_FAKE = _ensure_fake_frappe()
+_USING_FAKE = ensure_frappe_stub()
 
 import frappe  # noqa: E402
 from white_label import boot, email as wl_email, middleware, print_overrides, spa_defaults  # noqa: E402
@@ -583,7 +509,8 @@ class TestAppsEmailManifestAndTextReplacer(unittest.TestCase):
 		self.assertEqual(bootinfo.app_data[3]["app_logo_url"], None)
 		self.assertEqual(bootinfo.app_data[4]["app_logo_url"], None)
 		self.assertEqual(bootinfo.apps_data["apps"][0]["logo"], "/files/hr-icon.png")
-		self.assertEqual(bootinfo.apps_data["apps"][2]["logo"], "/files/bizsmith-logo.svg")
+		# 5-tier square icon priority never stretches wide logo into square Desk app tile
+		self.assertTrue(bootinfo.apps_data["apps"][2]["logo"].startswith("data:image/svg+xml;utf8,"))
 		self.assertEqual(bootinfo.navbar_settings["app_logo"], "/files/bizsmith-logo.svg")
 
 	def test_image_optimize_preserves_original_and_handles_svg_and_private(self):

@@ -4,53 +4,150 @@ from frappe.model.document import Document
 from white_label.utils.assets import (
 	get_support_menu_label,
 	is_safe_asset_url,
+	is_svg_url,
 	resolve_approved_support_url,
 	safe_public_asset_url,
 )
 
 CACHE_KEY = "white_label:bootinfo"
+_UNRECORDED = "__WL_UNRECORDED__"
+_KEY_PREV_NAV = "wl:prev_navbar_app_logo"
+_KEY_MANAGED_NAV = "wl:managed_navbar_app_logo"
+_KEY_PREV_OTP = "wl:prev_otp_issuer_name"
+_KEY_MANAGED_OTP = "wl:managed_otp_issuer_name"
+_KEY_PROMO_OPT_OUT = "wl:promo_explicit_opt_out"
+
+
+def _get_default(key: str):
+	try:
+		return frappe.db.get_default(key)
+	except Exception:
+		return None
+
+
+def _set_default(key: str, val: str) -> None:
+	try:
+		frappe.db.set_default(key, val)
+	except Exception:
+		pass
+
+
+def _sync_reversible_single(
+	doctype: str,
+	fieldname: str,
+	desired: str | None,
+	prev_key: str,
+	managed_key: str,
+	*,
+	restore: bool = False,
+	legacy_default_values: tuple[str, ...] = (),
+) -> str:
+	"""Apply or restore a persistent Single field conservatively.
+
+	- Records original value BEFORE first modification.
+	- Tracks last White Label-managed value so subsequent manual admin changes
+	- are NEVER overwritten on save, disable, or uninstall.
+	- Handles legacy/upgraded sites where original value was never recorded
+	- conservatively (leaves unknown originals untouched on disable/uninstall).
+	"""
+	current_raw = frappe.db.get_single_value(doctype, fieldname)
+	current = (current_raw or "").strip()
+	prev = _get_default(prev_key)
+	managed = _get_default(managed_key)
+
+	if restore:
+		if managed is not None and current == managed and prev is not None and prev != _UNRECORDED:
+			frappe.db.set_single_value(doctype, fieldname, prev, update_modified=False)
+			_set_default(managed_key, "")
+			return "restored"
+		# Clear managed marker when we still owned it or leave admin override alone
+		if managed is not None and current == managed:
+			_set_default(managed_key, "")
+		return "preserved"
+
+	if not desired:
+		return "noop"
+	if current == desired:
+		if managed is None:
+			# Legacy/already-matching value — record as unrecorded so we don't wipe it blindly
+			_set_default(prev_key, _UNRECORDED)
+			_set_default(managed_key, desired)
+		return "unchanged"
+
+	# Did an administrator manually override the value after White Label last set it?
+	if managed and current != managed:
+		return "skipped_admin_override"
+
+	# Is this a fresh first-time write or a brand update?
+	is_legacy_default = not current or current.lower() in legacy_default_values
+	if prev is None:
+		if not managed and (is_legacy_default or not legacy_default_values):
+			_set_default(prev_key, current)
+		elif not managed:
+			# Existing non-default value on an upgraded install: preserve on later disable!
+			return "skipped_existing_custom"
+	frappe.db.set_single_value(doctype, fieldname, desired, update_modified=False)
+	_set_default(managed_key, desired)
+	return "applied"
 
 
 class WhiteLabelSettings(Document):
 	def on_update(self):
 		frappe.cache().delete_key(CACHE_KEY)
+		# Distinguish intentional admin opt-out from missing/legacy migrated zero.
+		if int(getattr(self, "hide_promotional_integrations", 1) or 0) == 0:
+			_set_default(_KEY_PROMO_OPT_OUT, "1")
+		else:
+			_set_default(_KEY_PROMO_OPT_OUT, "0")
 		self._generate_derivatives()
-		self._sync_otp_issuer()
-		self._sync_navbar_app_logo()
+		if self.enabled:
+			self._sync_otp_issuer()
+			self._sync_navbar_app_logo()
+		else:
+			self.restore_persistent_settings()
 		self._invalidate_text_rules()
+
+	def restore_persistent_settings(self) -> dict[str, str]:
+		"""Restore managed persistent fields only when admin has not overridden them."""
+		results = {}
+		try:
+			results["navbar_app_logo"] = _sync_reversible_single(
+				"Navbar Settings", "app_logo", None, _KEY_PREV_NAV, _KEY_MANAGED_NAV, restore=True
+			)
+		except Exception:
+			results["navbar_app_logo"] = "error"
+		try:
+			results["otp_issuer_name"] = _sync_reversible_single(
+				"System Settings", "otp_issuer_name", None, _KEY_PREV_OTP, _KEY_MANAGED_OTP, restore=True
+			)
+		except Exception:
+			results["otp_issuer_name"] = "error"
+		return results
 
 	def _generate_derivatives(self) -> None:
 		try:
-			from white_label.utils.image_optimize import get_optimized_asset_url
+			from white_label.utils.image_optimize import generate_all_derivatives
 
-			for field, kind in (
-				("global_logo", "icon"),
-				("global_logo", "pwa_192"),
-				("global_logo", "pwa_512"),
-				("global_favicon", "favicon"),
-				("splash_image", "splash"),
-			):
-				val = getattr(self, field, None)
-				if val:
-					get_optimized_asset_url(val, kind=kind, generate=True)
+			generate_all_derivatives()
 		except Exception:
 			pass
 
 	def _sync_navbar_app_logo(self) -> None:
-		"""Keep Navbar Settings.app_logo in sync when empty or matching prior global logo.
-
-		Frappe v16's desktop.py reads Navbar Settings.app_logo server-side for
-		the top-left Desktop header logo before JS executes.
-		"""
+		"""Keep Navbar Settings.app_logo reversibly in sync with navbar_logo or global_logo."""
 		if not self.enabled:
 			return
-		logo = safe_public_asset_url(self.global_logo)
+		logo = safe_public_asset_url(getattr(self, "navbar_logo", None)) or safe_public_asset_url(self.global_logo)
 		if not logo:
 			return
 		try:
-			current = frappe.db.get_single_value("Navbar Settings", "app_logo")
-			if current != logo:
-				frappe.db.set_single_value("Navbar Settings", "app_logo", logo, update_modified=False)
+			_sync_reversible_single(
+				"Navbar Settings",
+				"app_logo",
+				logo,
+				_KEY_PREV_NAV,
+				_KEY_MANAGED_NAV,
+				legacy_default_values=(),
+			)
 		except Exception:
 			try:
 				frappe.log_error(title="white_label: Navbar Settings app_logo sync failed")
@@ -58,15 +155,50 @@ class WhiteLabelSettings(Document):
 				pass
 
 	def _sync_otp_issuer(self) -> None:
-		if not (self.enabled and self.sync_otp_issuer and self.brand_name):
+		"""Reversibly sync System Settings.otp_issuer_name via db.set_single_value.
+
+		Avoids ss.save() (crashes on fresh sites), preserves enrolled 2FA secrets,
+		respects sync_otp_issuer=0, and never overwrites manually customized issuers.
+		"""
+		if not getattr(self, "sync_otp_issuer", 1):
+			return
+		if not self.enabled:
+			return
+		desired = (getattr(self, "product_name", None) or self.brand_name or "").strip()
+		if not desired:
 			return
 		try:
-			ss = frappe.get_doc("System Settings")
-			if getattr(ss, "otp_issuer_name", None) != self.brand_name:
-				ss.otp_issuer_name = self.brand_name
-				ss.save(ignore_permissions=True)
+			current = (frappe.db.get_single_value("System Settings", "otp_issuer_name") or "").strip()
+			if current == desired:
+				if _get_default(_KEY_MANAGED_OTP) is None:
+					_set_default(_KEY_PREV_OTP, _UNRECORDED)
+					_set_default(_KEY_MANAGED_OTP, desired)
+				return
+			prev_names = set()
+			if hasattr(self, "get_doc_before_save"):
+				try:
+					prev_doc = self.get_doc_before_save()
+					if prev_doc:
+						for fn in ("product_name", "brand_name"):
+							val = (getattr(prev_doc, fn, None) or "").strip()
+							if val:
+								prev_names.add(val)
+				except Exception:
+					pass
+			managed = _get_default(_KEY_MANAGED_OTP)
+			if managed:
+				prev_names.add(managed)
+			is_default = not current or current.lower() in ("frappe framework", "frappe", "erpnext")
+			if is_default or current in prev_names:
+				if _get_default(_KEY_PREV_OTP) is None:
+					_set_default(_KEY_PREV_OTP, current)
+				frappe.db.set_single_value("System Settings", "otp_issuer_name", desired, update_modified=False)
+				_set_default(_KEY_MANAGED_OTP, desired)
 		except Exception:
-			frappe.log_error(title="white_label: OTP issuer sync failed")
+			try:
+				frappe.log_error(title="white_label: OTP issuer sync failed")
+			except Exception:
+				pass
 
 	def _theme_payload(self) -> dict:
 		if not self.theme_enabled:
@@ -74,6 +206,7 @@ class WhiteLabelSettings(Document):
 
 		vars_map = {
 			"--wl-primary": self.primary_color,
+			"--wl-secondary": getattr(self, "secondary_color", None),
 			"--wl-text": self.text_color,
 			"--wl-link": self.link_color,
 			"--wl-bg": self.background_color,
@@ -120,23 +253,58 @@ class WhiteLabelSettings(Document):
 
 	def as_payload(self) -> dict:
 		"""Compact dict shipped to the client via bootinfo and public branding API."""
+		brand = (self.brand_name or "").strip()
+		product = (getattr(self, "product_name", None) or "").strip() or brand
 		approved_support_url = resolve_approved_support_url(self.support_url)
 		approved_docs_url = resolve_approved_support_url(getattr(self, "docs_url", None))
-		support_menu_label = get_support_menu_label(self.brand_name) if approved_support_url else None
+		approved_website_url = resolve_approved_support_url(getattr(self, "website_url", None))
+		support_menu_label = get_support_menu_label(product or brand) if approved_support_url else None
+
+		logo = safe_public_asset_url(self.global_logo)
+		# Keep square_icon and pwa_icon strictly square — never silently fall back to
+		# the wide horizontal logo, so the 5-tier square icon priority works properly.
+		square_icon = safe_public_asset_url(getattr(self, "square_icon", None))
+		pwa_icon = safe_public_asset_url(getattr(self, "pwa_icon", None))
+		favicon = safe_public_asset_url(self.global_favicon) or square_icon or pwa_icon
+		splash = safe_public_asset_url(self.splash_image) or square_icon or pwa_icon or logo
+
+		svg_warning_fields = []
+		for fname, val in (
+			("global_logo", self.global_logo),
+			("square_icon", getattr(self, "square_icon", None)),
+			("global_favicon", self.global_favicon),
+			("pwa_icon", getattr(self, "pwa_icon", None)),
+			("email_logo", getattr(self, "email_logo", None)),
+			("print_logo", getattr(self, "print_logo", None)),
+		):
+			if val and str(val).startswith("/files/") and is_svg_url(val):
+				svg_warning_fields.append(fname)
 
 		return {
 			"enabled": bool(self.enabled),
-			"brand_name": self.brand_name or None,
+			"brand_name": brand or None,
+			"product_name": product or None,
+			"company_name": (getattr(self, "company_name", None) or "").strip() or None,
 			"tagline": self.tagline or None,
+			"browser_title_format": (getattr(self, "browser_title_format", None) or "").strip() or None,
 			"support_email": self.support_email or None,
 			"support_url": approved_support_url,
 			"docs_url": approved_docs_url,
+			"website_url": approved_website_url,
 			"support_menu_label": support_menu_label,
 			"assets": {
-				"logo": safe_public_asset_url(self.global_logo),
-				"favicon": safe_public_asset_url(self.global_favicon),
-				"splash": safe_public_asset_url(self.splash_image),
+				"logo": logo,
+				"square_icon": square_icon,
+				"dark_logo": safe_public_asset_url(getattr(self, "dark_logo", None)) or logo,
+				"login_logo": safe_public_asset_url(getattr(self, "login_logo", None)) or logo,
+				"navbar_logo": safe_public_asset_url(getattr(self, "navbar_logo", None)) or logo,
+				"favicon": favicon,
+				"pwa_icon": pwa_icon,
+				"email_logo": safe_public_asset_url(getattr(self, "email_logo", None)) or logo,
+				"print_logo": safe_public_asset_url(getattr(self, "print_logo", None)) or logo,
+				"splash": splash,
 				"login_background": safe_public_asset_url(self.login_background),
+				"svg_under_files": svg_warning_fields,
 			},
 			"visibility": {
 				"hide_about_dialog": bool(self.hide_about_dialog),
@@ -146,6 +314,8 @@ class WhiteLabelSettings(Document):
 				"hide_keyboard_shortcuts": bool(self.hide_keyboard_shortcuts),
 				"hide_powered_by": bool(self.hide_powered_by),
 				"hide_release_notes": bool(self.hide_release_notes),
+				"allow_telemetry_prompts": bool(getattr(self, "allow_telemetry_prompts", 0)),
+				"hide_promotional_integrations": bool(getattr(self, "hide_promotional_integrations", 1)),
 			},
 			"server_branding": {
 				"email_branding_enabled": bool(getattr(self, "email_branding_enabled", 1)),

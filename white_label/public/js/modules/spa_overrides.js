@@ -23,12 +23,12 @@ import {
 	resolveApprovedDocs,
 	resolveApprovedSupport,
 	resolveLogoForSrc,
+	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
 
 let spaObserver = null;
 let currentSpaContext = null;
-let spaClickBound = false;
 
 function hideBySelectors(selectors, label) {
 	if (!selectors || !selectors.length) {
@@ -48,7 +48,7 @@ function hideBySelectors(selectors, label) {
 function findMatchingApp(config, spaPrefix) {
 	const prefix = (spaPrefix || "/").replace(/\/+$/, "") || "/";
 	for (const [appName, cfg] of Object.entries((config && config.apps) || {})) {
-		if (!cfg || !cfg.is_active) continue;
+		if (!cfg) continue;
 		const spa = cfg.spa || {};
 		if (!spa.is_spa || !spa.route_prefix) continue;
 		const cfgPrefix = spa.route_prefix.replace(/\/+$/, "");
@@ -56,24 +56,87 @@ function findMatchingApp(config, spaPrefix) {
 			return [appName, cfg];
 		}
 	}
+	// Built-in SPA prefix fallback (covers /crm, /helpdesk, /hrms, /wiki-app, /wiki before sync runs).
+	const builtIn = { "/crm": "crm", "/helpdesk": "helpdesk", "/hrms": "hrms", "/wiki-app": "wiki", "/wiki": "wiki" };
+	for (const [p, name] of Object.entries(builtIn)) {
+		if (prefix === p || prefix.startsWith(p + "/")) {
+			return [name, ((config && config.apps) || {})[name] || { is_active: false, spa: { is_spa: true, route_prefix: p } }];
+		}
+	}
 	return [null, null];
 }
 
 function isBrandLogoContainer(svg) {
 	if (!svg || !svg.closest) return false;
-	// Strictly match sidebar/header brand logo buttons, never unrelated SVGs
-	// inside ticket descriptions, charts, or customer portal body content.
-	const inSidebarOrHeader = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar']");
-	if (!inSidebarOrHeader) return false;
-	// Avoid matching inside message/article/ticket content regions.
 	if (svg.closest(".ql-editor, article, [data-wl-skip], [data-wl-legal]")) return false;
+	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup']");
+	if (inChrome) return true;
+	const onSetupPage = typeof window !== "undefined" && window.location && window.location.pathname.includes("/setup");
+	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox"))) {
+		return true;
+	}
 	const trigger = svg.closest("button, a");
-	return Boolean(trigger);
+	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox")));
+}
+
+function scrubSetupWizards(root, config, appName) {
+	if (!root || root.nodeType !== 1) return;
+	const path = (typeof window !== "undefined" && window.location && window.location.pathname) || "";
+	const isSetup = path.includes("/setup");
+	if (!isSetup) return;
+
+	const vis = (config && config.visibility) || {};
+	const hideTelemetry = !vis.allow_telemetry_prompts;
+	const hidePromos = vis.hide_promotional_integrations !== false;
+
+	// 1. Respect operator telemetry preference honestly (hides ONLY the narrow opt-in
+	//    checkbox row; never matches outer page wrappers and never checks the box).
+	if (hideTelemetry) {
+		root.querySelectorAll("label, .checkbox, [class*='checkbox'], div").forEach((el) => {
+			if (el.closest("[data-wl-skip]")) return;
+			const txt = (el.textContent || "").trim();
+			if (!txt || txt.length > 140) return;
+			const lower = txt.toLowerCase();
+			if (
+				lower.includes("sharing anonymous usage data") &&
+				(lower.includes("help improve frappe") || lower.includes("help improve helpdesk") || lower.includes("help improve crm"))
+			) {
+				// Only hide if this element directly holds a checkbox or is a tight label row
+				const hasInput = el.querySelector("input[type='checkbox']") || el.tagName === "LABEL";
+				if (!hasInput) return;
+				const row = el.closest("label") || el;
+				if ((row.textContent || "").trim().length <= 160) {
+					row.style.setProperty("display", "none", "important");
+					row.setAttribute("aria-hidden", "true");
+				}
+			}
+		});
+	}
+
+	// 2. Hide vendor-promoted integration cards (e.g. Frappe Mail in CRM setup) while
+	//    keeping standard providers (Gmail, Outlook, Yahoo, Yandex, SendGrid, SparkPost, Custom).
+	//    In CRM SetupEmail.vue, each card is a <button> whose textContent concatenates sibling
+	//    <span> labels with no space ("Frappe MailAPI key").
+	if (hidePromos && appName === "crm") {
+		root.querySelectorAll("div, button, [role='button'], li, span").forEach((el) => {
+			if (el.closest("[data-wl-skip]")) return;
+			if (el.children.length > 4) return;
+			const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
+			if (!txt || txt.length > 45) return;
+			if (/^frappe\s+mail(\s*api\s*key)?$/i.test(txt)) {
+				const card = el.closest("button, [role='button'], li, [class*='w-[70px]']") || el;
+				if ((card.textContent || "").trim().length <= 60) {
+					card.style.setProperty("display", "none", "important");
+					card.setAttribute("aria-hidden", "true");
+				}
+			}
+		});
+	}
 }
 
 function applySpaBrandLogos(config, appName, appCfg) {
-	const spaLogo = resolveAppLogo(config, appName) || FALLBACK_LOGO;
-	const brandLabel = (appCfg && appCfg.custom_title) || (config && config.brand_name) || "Logo";
+	const spaLogo = resolveSquareIcon(config, appName) || resolveAppLogo(config, appName) || FALLBACK_LOGO;
+	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
 	const spa = (appCfg && appCfg.spa) || {};
 
 	// 1. Replace configured explicit CSS selectors (tagName checked case-insensitively).
@@ -95,16 +158,51 @@ function applySpaBrandLogos(config, appName, appCfg) {
 		}
 	});
 
-	// 2. Scoped inline SVG replacement for CRM (0 0 300 300) and Helpdesk (0 0 118 118).
+	// 2. Scoped inline SVG replacement for CRM (0 0 300 300) and Helpdesk (0 0 118 118),
+	//    including their /setup wizards and portal previews.
 	if (appName === "crm") {
-		document.querySelectorAll('svg[viewBox="0 0 300 300"]').forEach((svg) => {
+		document.querySelectorAll('svg[viewBox="0 0 300 300"], svg[viewBox="0 0 24 24"][class*="text-ink"], svg[viewBox="0 0 20 20"]').forEach((svg) => {
 			if (!isBrandLogoContainer(svg)) return;
+			if (svg.getAttribute("viewBox") !== "0 0 300 300") return;
 			swapInlineBrandSvg(svg, spaLogo, brandLabel);
+		});
+		// Also swap CRM setup purple logo icons (distinct square rounded SVG with path fill or inline img).
+		document.querySelectorAll("img[src*='crm'], img[src*='frappe']").forEach((img) => {
+			if (img.closest && img.closest("[data-wl-skip]")) return;
+			const src = img.getAttribute("src") || "";
+			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
+				img.setAttribute("src", spaLogo);
+				img.style.objectFit = "contain";
+			}
 		});
 	} else if (appName === "helpdesk") {
 		document.querySelectorAll('svg[viewBox="0 0 118 118"]').forEach((svg) => {
 			if (!isBrandLogoContainer(svg)) return;
 			swapInlineBrandSvg(svg, spaLogo, brandLabel);
+		});
+		// Helpdesk setup wizard renders a ticket brand mark inside an img or rounded box SVG.
+		document.querySelectorAll("img[src*='helpdesk'], img[src*='frappe']").forEach((img) => {
+			if (img.closest && img.closest("[data-wl-skip]")) return;
+			const src = img.getAttribute("src") || "";
+			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
+				img.setAttribute("src", spaLogo);
+				img.style.objectFit = "contain";
+			}
+		});
+	} else if (appName === "hrms") {
+		document.querySelectorAll("img[src*='hrms'], img[src*='frappe-hr']").forEach((img) => {
+			if (img.closest && img.closest("[data-wl-skip]")) return;
+			const src = img.getAttribute("src") || "";
+			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
+				img.setAttribute("src", spaLogo);
+				img.style.objectFit = "contain";
+			}
+		});
+	} else if (appName === "wiki") {
+		document.querySelectorAll("img[src*='/wiki/images/frappe-wiki-logo'], img[src*='/wiki/images/frappe-wiki-favicon']").forEach((img) => {
+			if (img.closest && img.closest("[data-wl-skip]")) return;
+			img.setAttribute("src", spaLogo);
+			img.style.objectFit = "contain";
 		});
 	}
 
@@ -114,64 +212,9 @@ function applySpaBrandLogos(config, appName, appCfg) {
 		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
 		if (mapped && img.getAttribute("src") !== mapped) {
 			img.setAttribute("src", mapped);
+			img.style.objectFit = "contain";
 		}
 	});
-}
-
-function pruneMenuSeparators(menu) {
-	if (!menu || !menu.querySelectorAll) return;
-	const items = Array.from(menu.children || []).filter((el) => {
-		if (!el || el.nodeType !== 1) return false;
-		if (el.getAttribute("aria-hidden") === "true") return false;
-		if (el.style && el.style.display === "none") return false;
-		return true;
-	});
-	const isSep = (el) => {
-		const role = (el.getAttribute("role") || "").toLowerCase();
-		const cls = String(el.className || "").toLowerCase();
-		return role === "separator" || el.tagName === "HR" || cls.includes("divider") || cls.includes("separator");
-	};
-	for (let i = 0; i < items.length; i++) {
-		const el = items[i];
-		if (!isSep(el)) continue;
-		const prev = items[i - 1];
-		const next = items[i + 1];
-		if (!prev || !next || isSep(prev)) {
-			el.style.setProperty("display", "none", "important");
-			el.setAttribute("aria-hidden", "true");
-		}
-	}
-}
-
-function bindSpaMenuClickInterceptor() {
-	if (spaClickBound || typeof document === "undefined") return;
-	document.addEventListener(
-		"click",
-		(e) => {
-			const ctx = currentSpaContext;
-			if (!ctx || !ctx.config || !ctx.config.enabled) return;
-			const urlPolicyEnabled = (ctx.config.url_policy || {}).enabled !== false;
-			if (!urlPolicyEnabled) return;
-			const target = e.target && e.target.closest && e.target.closest("[role='menuitem'], a, button");
-			if (!target) return;
-			const inMenu = target.closest("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu");
-			if (!inMenu) return;
-			const label = (target.textContent || "").trim();
-			const approvedDocs = resolveApprovedDocs(ctx.config);
-			const approvedSupport = resolveApprovedSupport(ctx.config);
-			if (isUpstreamDocsLabel(label) && approvedDocs) {
-				e.preventDefault();
-				e.stopImmediatePropagation();
-				window.open(approvedDocs.url, "_blank", "noopener");
-			} else if (isGenericSupportLabel(label) && approvedSupport) {
-				e.preventDefault();
-				e.stopImmediatePropagation();
-				window.open(approvedSupport.url, "_blank", "noopener");
-			}
-		},
-		true
-	);
-	spaClickBound = true;
 }
 
 function scrubSpaMenus(root, config, appCfg) {
@@ -179,62 +222,31 @@ function scrubSpaMenus(root, config, appCfg) {
 	const hideAbout = isVisibilityHidden(config, appCfg, "about");
 	const hideHelp = isVisibilityHidden(config, appCfg, "help");
 	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
-	const approvedDocs = resolveApprovedDocs(config);
-	const approvedSupport = resolveApprovedSupport(config);
 
 	const menus = root.matches && root.matches("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu")
 		? [root]
 		: root.querySelectorAll("[role='menu'], [data-radix-popper-content-wrapper], [data-reka-popper-content-wrapper], .dropdown-menu");
 
 	menus.forEach((menu) => {
-		const isHelpSubmenu = menu.getAttribute("data-wl-help-submenu") === "1";
-		let visibleNonHelpItems = 0;
-
 		menu.querySelectorAll("[role='menuitem'], a[href], button").forEach((item) => {
 			const text = (item.textContent || "").trim();
 			const lower = text.toLowerCase();
 			const href = item.getAttribute("href") || "";
 			const aria = (item.getAttribute("aria-label") || "").trim().toLowerCase();
 
-			const isSupport = isUpstreamSupportLabel(text) || isUpstreamSupportLabel(aria) || isUpstreamSupportUrl(href) || (urlPolicyEnabled && isGenericSupportLabel(text));
-			const isUpstreamCloud = urlPolicyEnabled && isUpstreamCommunityLabel(text);
-			const isDocsLabel = isUpstreamDocsLabel(text) || isUpstreamDocsLabel(aria);
-			const isUpstreamDocs = urlPolicyEnabled && ((isDocsLabel && !approvedDocs) || (isDocsLabel && isUpstreamVendorUrl(href)) || isUpstreamDocsAction(href));
+			const isSupport = isUpstreamSupportLabel(text) || isUpstreamSupportLabel(aria) || isUpstreamSupportUrl(href);
+			const isUpstreamCloud = lower === "frappe cloud" || lower === "login to frappe cloud";
+			const isUpstreamDocs = urlPolicyEnabled && ((lower === "documentation" && isUpstreamVendorUrl(href)) || isUpstreamDocsAction(href));
 			const isHiddenAbout = hideAbout && (lower === "about" || aria === "about");
-			// For CRM/Helpdesk Vue dropdowns, Help only contains Docs/Documentation/Support.
-			// When both approved URLs are absent and URL policy is enabled, hide the parent Help trigger too.
-			const isEmptyHelpParent = lower === "help" && urlPolicyEnabled && !approvedDocs && !approvedSupport;
-			const isHiddenHelp = (hideHelp && (lower === "help" || aria === "help")) || isEmptyHelpParent;
+			const isHiddenHelp = hideHelp && (lower === "help" || aria === "help");
 
-			if (isSupport && approvedSupport && !isUpstreamSupportUrl(href)) {
-				// Keep visible — click interceptor opens approvedSupport.url.
-				if (item.dataset) item.dataset.wlCustomSupport = "1";
-				visibleNonHelpItems += 1;
-				return;
-			}
-			if (isDocsLabel && approvedDocs) {
-				if (item.dataset) item.dataset.wlCustomDocs = "1";
-				visibleNonHelpItems += 1;
-				return;
-			}
-
-			if ((isSupport && !approvedSupport) || isUpstreamCloud || isUpstreamDocs || isHiddenAbout || isHiddenHelp) {
+			if (isSupport || isUpstreamCloud || isUpstreamDocs || isHiddenAbout || isHiddenHelp) {
 				const row = item.closest("[role='menuitem']") || item;
 				row.style.setProperty("display", "none", "important");
 				row.setAttribute("aria-hidden", "true");
 				row.setAttribute("tabindex", "-1");
-				return;
-			}
-
-			if (lower !== "help") {
-				visibleNonHelpItems += 1;
 			}
 		});
-
-		if (isHelpSubmenu && visibleNonHelpItems === 0) {
-			menu.style.setProperty("display", "none", "important");
-		}
-		pruneMenuSeparators(menu);
 	});
 
 	// Hide explicit upstream promo/onboarding elements only (never customer records).
@@ -311,8 +323,14 @@ export function installSpaOverrides(config, spaPrefix) {
 	hideBySelectors(spa.hide_extra || [], "extra");
 
 	// Apply brand title, favicon, logos, and menu filtering immediately.
-	const title = appCfg.custom_title || config.brand_name;
-	if (title && (document.title.includes("Frappe") || document.title === "Helpdesk" || document.title === "CRM")) {
+	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
+	const brand = ((config.product_name || config.brand_name) || "").trim();
+	const appLabel = customTitle || ({ crm: "CRM", helpdesk: "Helpdesk", hrms: "HR", wiki: "Wiki" }[appName] || appName);
+	const fmt = (config.browser_title_format || "").trim();
+	const title = fmt && brand
+		? fmt.replace(/\{app\}/g, appLabel).replace(/\{brand\}/g, brand)
+		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
+	if (title && (document.title.includes("Frappe") || document.title === "Helpdesk" || document.title === "CRM" || document.title === "HR" || document.title === "Wiki")) {
 		document.title = title;
 	}
 	const favicon = (config.assets && config.assets.favicon) || appCfg.custom_favicon || appCfg.custom_logo || (config.assets && config.assets.logo);
@@ -322,8 +340,8 @@ export function installSpaOverrides(config, spaPrefix) {
 		});
 	}
 
-	bindSpaMenuClickInterceptor();
 	applySpaBrandLogos(config, appName, appCfg);
+	scrubSetupWizards(document.body, config, appName);
 	scrubSpaMenus(document.body, config, appCfg);
 
 	// Single idempotent MutationObserver with RAF batching (fixes observer leaks).
@@ -349,6 +367,7 @@ export function installSpaOverrides(config, spaPrefix) {
 				const ctx = currentSpaContext;
 				if (!ctx) return;
 				applySpaBrandLogos(ctx.config, ctx.appName, ctx.appCfg);
+				scrubSetupWizards(document.body, ctx.config, ctx.appName);
 				nodes.forEach((n) => scrubSpaMenus(n, ctx.config, ctx.appCfg));
 			});
 		});

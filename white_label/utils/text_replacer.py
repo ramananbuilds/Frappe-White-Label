@@ -114,7 +114,10 @@ def _compiled_rules() -> list[tuple[re.Pattern[str], str]]:
 		if not settings.enabled or not settings.text_replacement_enabled:
 			frappe.local._white_label_rules = rules
 			return rules
+		explicit_finds: set[str] = set()
 		for r in settings.global_text_replacements or []:
+			if r.find:
+				explicit_finds.add(r.find.strip().lower())
 			if not r.enabled or not r.find:
 				continue
 			flags = 0 if r.case_sensitive else re.IGNORECASE
@@ -128,6 +131,26 @@ def _compiled_rules() -> list[tuple[re.Pattern[str], str]]:
 				rules.append((re.compile(pattern_src, flags), r.replace or ""))
 			except re.error:
 				continue
+
+		# Mirror client-side brand-derived defaults when an admin configures Brand/Product Name
+		# without manually filling the global_text_replacements table. Any explicit row
+		# (even disabled) takes precedence for that phrase.
+		display_brand = (getattr(settings, "product_name", None) or getattr(settings, "brand_name", None) or "").strip()
+		if display_brand:
+			for find, repl, whole_word in (
+				("Frappe Framework", display_brand, False),
+				("Frappe Cloud", f"{display_brand} Cloud", False),
+				("Frappe Technologies", display_brand, False),
+				("Frappe Helpdesk", "Helpdesk", False),
+				("Frappe CRM", "CRM", False),
+				("Frappe HR", "HR", False),
+				("Frappe Wiki", "Wiki", False),
+				("ERPNext", display_brand, True),
+			):
+				if find.lower() in explicit_finds:
+					continue
+				pat = rf"\b{re.escape(find)}\b" if whole_word else re.escape(find)
+				rules.append((re.compile(pat), repl))
 	except Exception:
 		pass
 

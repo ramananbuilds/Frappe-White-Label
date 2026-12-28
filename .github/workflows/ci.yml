@@ -15,10 +15,10 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install lint tools
-        run: pip install ruff
+      - name: Install lint and image test dependencies
+        run: pip install "ruff>=0.8,<1" "pillow>=10,<12"
 
       - name: Ruff
         run: ruff check white_label
@@ -32,7 +32,7 @@ jobs:
               for f in files:
                   if f.endswith('.json'):
                       p = os.path.join(root, f)
-                      try: json.load(open(p))
+                      try: json.load(open(p, encoding='utf-8'))
                       except Exception as e: print('FAIL', p, e); ok = False
           sys.exit(0 if ok else 1)
           "
@@ -40,7 +40,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: JS syntax check (ES modules)
         run: |
@@ -50,21 +50,48 @@ jobs:
             node --input-type=module --check < "$f"
           done
 
-      - name: Standalone Python unit tests (no bench required)
-        run: python -m unittest white_label.tests.test_white_label_unit -v
-
-      - name: Standalone JS override regression tests
+      - name: Standalone Python tests (each module independently)
         run: |
-          npm install --no-save esbuild
+          set -e
+          python -m unittest white_label.tests.test_white_label_unit -v
+          python -m unittest white_label.tests.test_white_label_phase3 -v
+          python -m unittest white_label.tests.test_white_label_phase3_1 -v
+          python -m unittest white_label.tests.test_white_label_phase3_2 -v
+
+      - name: Standalone Python tests (explicit + reversed order + automatic discovery)
+        run: |
+          set -e
+          python -m unittest white_label.tests.test_white_label_unit white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3_2 -v
+          python -m unittest white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_unit -v
+          python -m unittest discover -s white_label/tests -p "test_white_label*.py" -v
+
+      - name: Standalone JS override regression tests (esbuild)
+        run: |
+          npm install --no-save esbuild@0.25.0
           npx esbuild white_label/tests/test_js_overrides.mjs --bundle --platform=node --format=esm --outfile=/tmp/test_js_overrides.bundle.mjs
           node /tmp/test_js_overrides.bundle.mjs
 
   test:
+    name: Bench Integration (${{ matrix.frappe_branch }})
     runs-on: ubuntu-latest
     needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - frappe_branch: version-15
+            python_version: "3.11"
+            node_version: "18"
+            mariadb_image: mariadb:10.6
+            redis_image: redis:7-alpine
+          - frappe_branch: version-16
+            python_version: "3.14"
+            node_version: "24"
+            mariadb_image: mariadb:11.8
+            redis_image: redis:7-alpine
     services:
       mariadb:
-        image: mariadb:10.6
+        image: ${{ matrix.mariadb_image }}
         env:
           MARIADB_ROOT_PASSWORD: root
         ports: ["3306:3306"]
@@ -72,7 +99,7 @@ jobs:
           --health-cmd="mariadb-admin ping -h localhost -proot"
           --health-interval=5s --health-timeout=5s --health-retries=10
       redis:
-        image: redis:7
+        image: ${{ matrix.redis_image }}
         ports: ["6379:6379"]
         options: >-
           --health-cmd="redis-cli ping"
@@ -83,16 +110,24 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python_version }}
 
-      - name: Install bench + Frappe
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node_version }}
+
+      - name: Enable yarn
+        run: corepack enable || npm install -g yarn
+
+      - name: Install bench + Frappe (${{ matrix.frappe_branch }})
         run: |
-          pip install frappe-bench
-          bench init --skip-redis-config-generation --frappe-branch version-15 frappe-bench
+          pip install "frappe-bench>=5.22,<6"
+          bench init --skip-redis-config-generation --frappe-branch "${{ matrix.frappe_branch }}" frappe-bench
           cd frappe-bench
           bench setup requirements
 
-      - name: Install white_label
+      - name: Install white_label, migrate, and build assets
         run: |
           cd frappe-bench
           bench set-config -g redis_cache "redis://127.0.0.1:6379"
@@ -104,8 +139,17 @@ jobs:
             --mariadb-root-password root \
             --no-mariadb-socket
           bench --site test.localhost install-app white_label
+          bench --site test.localhost migrate
+          bench build --app white_label
 
-      - name: Run tests
+      - name: Run Frappe bench integration tests
         run: |
           cd frappe-bench
-          bench --site test.localhost run-tests --app white_label
+          bench --site test.localhost set-config allow_tests True --parse
+          bench --site test.localhost run-tests --module white_label.tests.test_text_replacer
+          bench --site test.localhost run-tests --module white_label.tests.test_apps_sync
+          bench --site test.localhost run-tests --module white_label.tests.test_middleware
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_unit
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3_1
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_phase3_2

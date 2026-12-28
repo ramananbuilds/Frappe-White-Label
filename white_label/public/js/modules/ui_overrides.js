@@ -23,14 +23,36 @@ import {
 	resolveApprovedDocs,
 	resolveApprovedSupport,
 	resolveLogoForSrc,
+	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
 
 let uiObserver = null;
+let themeObserver = null;
 let routerBound = false;
 let dropdownPatched = false;
 let desktopAvatarPatched = false;
 let latestConfig = null;
+
+function formatBrowserTitle(config, appLabel) {
+	const brand = String((config && (config.product_name || config.brand_name)) || "").trim();
+	const fmt = String((config && config.browser_title_format) || "").trim();
+	if (fmt && brand) {
+		return fmt.replace(/\{app\}/g, appLabel || brand).replace(/\{brand\}/g, brand);
+	}
+	return brand || appLabel || "";
+}
+
+function applyDeskTitle(config) {
+	if (typeof document === "undefined" || !config || !config.enabled) return;
+	const cur = (document.title || "").trim();
+	if (!cur) return;
+	if (/frappe|erpnext/i.test(cur)) {
+		const appPart = cur.replace(/\s*[-·|]\s*(frappe(\s+framework)?|erpnext)/gi, "").trim();
+		const next = formatBrowserTitle(config, appPart && appPart.toLowerCase() !== cur.toLowerCase() ? appPart : "");
+		if (next && next !== cur) document.title = next;
+	}
+}
 
 function applyVisibilityCss(visibility) {
 	const rules = [];
@@ -62,11 +84,11 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
 
 	let hasApprovedSupport = false;
-	const out = [];
+	const rawOut = [];
 
 	for (const raw of options) {
 		if (!raw || typeof raw !== "object") {
-			out.push(raw);
+			rawOut.push(raw);
 			continue;
 		}
 		const item = { ...raw };
@@ -75,50 +97,31 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 		const href = item.href || item.route || "";
 		const action = item.onclick || item.onClick || item.action || "";
 
-		// Upstream support entries: redirect if approved custom URL exists, else drop.
-		if (isUpstreamSupportLabel(label) || isUpstreamSupportUrl(href) || isUpstreamSupportAction(action)) {
+		// Upstream support (including bare "Support" without href/action).
+		if (isUpstreamSupportLabel(label) || isUpstreamSupportUrl(href) || isUpstreamSupportAction(action) || isGenericSupportLabel(label)) {
 			if (approvedSupport) {
 				if (hasApprovedSupport) continue;
 				hasApprovedSupport = true;
 				item.label = approvedSupport.label;
-				if (item.item_label !== undefined) item.item_label = approvedSupport.label;
 				item.href = approvedSupport.url;
-				item.route = approvedSupport.url;
-				item.onclick = () => window.open(approvedSupport.url, "_blank", "noopener");
+				delete item.onclick;
 				delete item.onClick;
-				out.push(item);
+				rawOut.push(item);
 			}
 			continue;
 		}
-		// Upstream docs/marketing/community actions: redirect docs if approved, else drop.
-		if (urlPolicyEnabled && (isUpstreamVendorUrl(href) || isUpstreamDocsAction(action) || isUpstreamCommunityLabel(label))) {
-			if (approvedDocs && isUpstreamDocsLabel(label)) {
-				item.href = approvedDocs.url;
-				item.route = approvedDocs.url;
-				item.onclick = () => window.open(approvedDocs.url, "_blank", "noopener");
-				delete item.onClick;
-				out.push(item);
-			}
-			continue;
-		}
-		// Handle bare Docs/Documentation/Support labels without href/action when URL policy is active.
-		if (urlPolicyEnabled && isUpstreamDocsLabel(label) && !href && !action) {
+		// Upstream docs links/labels.
+		if (urlPolicyEnabled && (isUpstreamDocsLabel(label) || isUpstreamDocsAction(action))) {
 			if (approvedDocs) {
 				item.href = approvedDocs.url;
-				item.onclick = () => window.open(approvedDocs.url, "_blank", "noopener");
-				out.push(item);
+				delete item.onclick;
+				delete item.onClick;
+				rawOut.push(item);
 			}
 			continue;
 		}
-		if (urlPolicyEnabled && isGenericSupportLabel(label) && !href && !action) {
-			if (approvedSupport) {
-				if (hasApprovedSupport) continue;
-				hasApprovedSupport = true;
-				item.label = approvedSupport.label;
-				item.href = approvedSupport.url;
-				item.onclick = () => window.open(approvedSupport.url, "_blank", "noopener");
-				out.push(item);
-			}
+		// Upstream community / Frappe Cloud promotions.
+		if (urlPolicyEnabled && (isUpstreamCommunityLabel(label) || isUpstreamVendorUrl(href))) {
 			continue;
 		}
 		// Visibility flags.
@@ -140,30 +143,31 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 			hasApprovedSupport = true;
 		}
 
-		// Recursively filter nested options / submenus (e.g. SidebarHeader Help > ...).
 		if (Array.isArray(item.options)) {
 			item.options = filterDropdownOptions(item.options, config);
-			if ((item.group !== undefined || lowerLabel === "help") && item.options.length === 0) continue;
+			if (item.group !== undefined && item.options.length === 0) continue;
 		}
 		if (Array.isArray(item.submenu)) {
 			item.submenu = filterDropdownOptions(item.submenu, config);
 			if (item.submenu.length === 0 && lowerLabel === "help") continue;
 		}
 
-		out.push(item);
+		rawOut.push(item);
 	}
 
-	// Remove leading, trailing, and consecutive separators left behind after filtering.
-	const cleaned = [];
-	const isSep = (x) => Boolean(x && typeof x === "object" && (x.type === "separator" || x.divider === true || x.is_divider === 1));
-	for (const entry of out) {
-		if (isSep(entry)) {
-			if (!cleaned.length || isSep(cleaned[cleaned.length - 1])) continue;
+	// Collapse duplicate, leading, and trailing separators.
+	const out = [];
+	for (const item of rawOut) {
+		const isSep = item && typeof item === "object" && item.type === "separator";
+		if (isSep) {
+			if (out.length === 0) continue;
+			const prev = out[out.length - 1];
+			if (prev && prev.type === "separator") continue;
 		}
-		cleaned.push(entry);
+		out.push(item);
 	}
-	while (cleaned.length && isSep(cleaned[cleaned.length - 1])) {
-		cleaned.pop();
+	while (out.length && out[out.length - 1] && out[out.length - 1].type === "separator") {
+		out.pop();
 	}
 
 	if (insertSupportAtEnd && approvedSupport && !hasApprovedSupport) {
@@ -172,15 +176,15 @@ export function filterDropdownOptions(options, config, { insertSupportAtEnd = fa
 			label: approvedSupport.label,
 			onclick: () => window.open(approvedSupport.url, "_blank", "noopener"),
 		};
-		const logoutIdx = cleaned.findIndex((i) => String(i && (i.label || i.item_label) || "").trim().toLowerCase() === "logout");
+		const logoutIdx = out.findIndex((i) => String((i && (i.label || i.item_label)) || "").trim().toLowerCase() === "logout");
 		if (logoutIdx >= 0) {
-			cleaned.splice(logoutIdx, 0, supportRow);
+			out.splice(logoutIdx, 0, supportRow);
 		} else {
-			cleaned.push(supportRow);
+			out.push(supportRow);
 		}
 	}
 
-	return cleaned;
+	return out;
 }
 
 function patchFrappeDropdown() {
@@ -231,7 +235,7 @@ function overrideAboutDialog(config) {
 		if (hide) return;
 		try {
 			const d = new frappe.ui.Dialog({
-				title: config.brand_name || "About",
+				title: config.product_name || config.brand_name || "About",
 				fields: [
 					{
 						fieldtype: "HTML",
@@ -255,24 +259,34 @@ function overrideAboutDialog(config) {
 }
 
 function buildAboutHtml(config) {
-	const brand = (config && config.brand_name) || "";
+	const brand = (config && (config.product_name || config.brand_name)) || "";
+	const company = (config && config.company_name) || "";
 	const tagline = (config && config.tagline) || "";
 	const supportEmail = (config && config.support_email) || "";
+	const websiteUrl = (config && config.website_url) || "";
 	const approvedSupport = resolveApprovedSupport(config);
+	const approvedDocs = resolveApprovedDocs(config);
 	const rawLogo = (config && config.assets && config.assets.logo) || "";
 	const logo = isSafeAssetUrl(rawLogo) ? rawLogo : "";
 
 	const lines = [];
 	if (logo) {
-		lines.push(`<div style="text-align:center;margin-bottom:12px"><img src="${escapeAttr(logo)}" alt="${escapeAttr(brand || "Logo")}" style="max-height:64px"></div>`);
+		lines.push(`<div style="text-align:center;margin-bottom:12px"><img src="${escapeAttr(logo)}" alt="${escapeAttr(brand || "Logo")}" style="max-height:64px;object-fit:contain"></div>`);
 	}
 	if (brand) lines.push(`<h4 style="text-align:center;margin:0">${escapeHtml(brand)}</h4>`);
+	if (company && company !== brand) lines.push(`<p style="text-align:center;margin:4px 0 0;font-size:12px;color:var(--text-muted,#6c757d)">${escapeHtml(company)}</p>`);
 	if (tagline) lines.push(`<p style="text-align:center;color:var(--text-muted,#6c757d)">${escapeHtml(tagline)}</p>`);
 
 	const support = [];
 	if (supportEmail) support.push(`<a href="mailto:${escapeAttr(supportEmail)}">${escapeHtml(supportEmail)}</a>`);
 	if (approvedSupport) {
 		support.push(`<a href="${escapeAttr(approvedSupport.url)}" target="_blank" rel="noopener">${escapeHtml(approvedSupport.label)}</a>`);
+	}
+	if (approvedDocs) {
+		support.push(`<a href="${escapeAttr(approvedDocs.url)}" target="_blank" rel="noopener">${escapeHtml(approvedDocs.label)}</a>`);
+	}
+	if (websiteUrl && isSafeAssetUrl(websiteUrl)) {
+		support.push(`<a href="${escapeAttr(websiteUrl)}" target="_blank" rel="noopener">Website</a>`);
 	}
 	if (support.length) lines.push(`<p style="text-align:center">${support.join(" · ")}</p>`);
 
@@ -294,9 +308,9 @@ function hideOnboardingTours(config) {
 	}
 	try {
 		if (typeof frappe !== "undefined") {
+			// Clear ONLY optional onboarding tours — NEVER falsify frappe.boot.setup_complete.
 			if (frappe.boot) {
 				frappe.boot.onboarding_tours = [];
-				frappe.boot.setup_complete = 1;
 			}
 			if (frappe.ui && frappe.ui.init_onboarding_tour) frappe.ui.init_onboarding_tour = () => {};
 			if (frappe.tour && frappe.tour.init) frappe.tour.init = () => {};
@@ -311,16 +325,14 @@ function hideOnboardingTours(config) {
 }
 
 function hideSetupWizard(config) {
-	if (!config.visibility || !config.visibility.hide_setup_wizard) return;
-	try {
-		if (typeof frappe !== "undefined" && frappe.boot) {
-			frappe.boot.setup_complete = 1;
-		}
-		if (typeof frappe !== "undefined" && frappe.setup && typeof frappe.setup.show === "function") {
-			frappe.setup.show = () => {};
-		}
-	} catch (e) {
-		// ignore
+	// Never falsify frappe.boot.setup_complete or suppress frappe.setup.show on
+	// an incomplete site — doing so creates an infinite /desk <-> setup-wizard
+	// redirect loop. Mandatory initial setup remains intact and branded via
+	// Desk logos, theme, and title overrides.
+	if (!config || !config.visibility || !config.visibility.hide_setup_wizard) return;
+	if (typeof frappe !== "undefined" && frappe.boot && frappe.boot.setup_complete) {
+		// Suppress only optional post-setup prompts on already-completed sites.
+		ensureStyleTag("setup-prompt", ".setup-wizard-prompt,.onboarding-wizard-prompt{display:none !important;}");
 	}
 }
 
@@ -330,9 +342,6 @@ function scrubRenderedMenus(root, config) {
 		? [root]
 		: root.querySelectorAll("[role='menu'], .dropdown-menu, .es-dropdown-menu");
 	const visibility = config.visibility || {};
-	const urlPolicyEnabled = (config.url_policy || {}).enabled !== false;
-	const approvedDocs = resolveApprovedDocs(config);
-	const approvedSupport = resolveApprovedSupport(config);
 
 	menus.forEach((menu) => {
 		menu.querySelectorAll("[role='menuitem'], .dropdown-item, li > a, li > button").forEach((item) => {
@@ -349,30 +358,13 @@ function scrubRenderedMenus(root, config) {
 				isUpstreamSupportLabel(aria) ||
 				isUpstreamSupportLabel(title) ||
 				isUpstreamSupportUrl(href) ||
-				isUpstreamSupportAction(onclick) ||
-				(urlPolicyEnabled && isGenericSupportLabel(text));
+				isUpstreamSupportAction(onclick);
 
-			const isDocs =
-				urlPolicyEnabled &&
-				(isUpstreamDocsLabel(text) || isUpstreamDocsAction(onclick) || (isUpstreamDocsLabel(aria) && isUpstreamVendorUrl(href)));
-
-			const isCommunity = urlPolicyEnabled && isUpstreamCommunityLabel(text);
 			const isHiddenAbout = visibility.hide_about_dialog && (lower === "about" || aria === "about" || onclick.includes("show_about"));
 			const isHiddenShortcuts = visibility.hide_keyboard_shortcuts && (lower.includes("keyboard shortcut") || onclick.includes("show_shortcuts"));
 			const isHiddenRelease = visibility.hide_release_notes && (lower.includes("release note") || onclick.includes("change_log"));
 
-			if (isSupport && approvedSupport) {
-				if (item.tagName === "A") item.setAttribute("href", approvedSupport.url);
-				if (item.dataset) item.dataset.wlChecked = "1";
-				return;
-			}
-			if (isDocs && approvedDocs) {
-				if (item.tagName === "A") item.setAttribute("href", approvedDocs.url);
-				if (item.dataset) item.dataset.wlChecked = "1";
-				return;
-			}
-
-			if (isSupport || isDocs || isCommunity || isHiddenAbout || isHiddenShortcuts || isHiddenRelease) {
+			if (isSupport || isHiddenAbout || isHiddenShortcuts || isHiddenRelease) {
 				const li = item.closest("li");
 				if (li && li.children.length === 1) li.remove();
 				else item.remove();
@@ -380,26 +372,17 @@ function scrubRenderedMenus(root, config) {
 			}
 			if (item.dataset) item.dataset.wlChecked = "1";
 		});
-
-		// Clean up leading, trailing, and consecutive separators.
-		const children = Array.from(menu.children || []);
-		const isSep = (el) => {
-			if (!el || el.nodeType !== 1) return false;
-			const cls = String(el.className || "").toLowerCase();
-			return el.tagName === "HR" || (el.getAttribute("role") || "") === "separator" || cls.includes("divider");
-		};
-		for (let i = children.length - 1; i >= 0; i--) {
-			if (!isSep(children[i])) continue;
-			const prev = children[i - 1];
-			const next = children[i + 1];
-			if (!prev || !next || isSep(prev)) children[i].remove();
-		}
 	});
 }
 
 function applyLogos(config) {
-	const globalLogo = isSafeAssetUrl(config.assets && config.assets.logo) ? config.assets.logo : FALLBACK_LOGO;
-	const favicon = isSafeAssetUrl(config.assets && config.assets.favicon) ? config.assets.favicon : null;
+	const assets = (config && config.assets) || {};
+	const isDark = typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-theme") === "dark";
+	const navbarLogo = isSafeAssetUrl(isDark && assets.dark_logo ? assets.dark_logo : (assets.navbar_logo || assets.logo))
+		? (isDark && assets.dark_logo ? assets.dark_logo : (assets.navbar_logo || assets.logo))
+		: FALLBACK_LOGO;
+	const squareIcon = resolveSquareIcon(config, null);
+	const favicon = isSafeAssetUrl(assets.favicon) ? assets.favicon : null;
 
 	if (favicon) {
 		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => {
@@ -407,7 +390,7 @@ function applyLogos(config) {
 		});
 	}
 
-	// 1. Desk navbar / header / desktop brand / splash logos (never hide them!).
+	// 1. Navbar / header / splash wide logos.
 	const headerSelectors = [
 		".navbar-brand img",
 		".desktop-header img",
@@ -416,46 +399,71 @@ function applyLogos(config) {
 		"img.app-logo",
 		"img#brand-logo",
 		".splash img",
-		".app-dock img",
 		".icon-link img",
 	];
 	document.querySelectorAll(headerSelectors.join(",")).forEach((img) => {
-		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
-		const target = mapped || (img.getAttribute("src") && !img.getAttribute("src").includes("/frappe/") && !img.getAttribute("src").includes("/erpnext/") ? null : globalLogo);
+		if (img.closest && img.closest(".desktop-icon, .app-icon, .app-switcher-menu, .apps-screen")) return;
+		const src = img.getAttribute("src") || "";
+		const isSplash = Boolean(img.closest && img.closest(".splash"));
+		const target = isSplash && isSafeAssetUrl(assets.splash) ? assets.splash : navbarLogo;
+		if (!src || src.includes("/frappe/") || src.includes("/erpnext/") || src === assets.logo || src === assets.navbar_logo || src === assets.dark_logo) {
+			if (img.getAttribute("src") !== target) img.setAttribute("src", target);
+		}
+		img.style.setProperty("display", "inline-block", "important");
+		img.style.setProperty("visibility", "visible", "important");
+		img.style.setProperty("object-fit", "contain", "important");
+	});
+
+	// 2. Desktop icons & app dock use the 5-tier SQUARE icon priority (never wide horizontal logo!).
+	document.querySelectorAll(".desktop-icon img, .app-icon img, .app-dock img, .app-switcher-menu img").forEach((img) => {
+		if (img.closest && img.closest("[data-wl-skip]")) return;
+		const appHolder = img.closest("[data-app]");
+		const appKey = appHolder ? appHolder.getAttribute("data-app") : null;
+		const target = resolveSquareIcon(config, appKey);
 		if (target && img.getAttribute("src") !== target) {
 			img.setAttribute("src", target);
 		}
 		img.style.setProperty("display", "inline-block", "important");
 		img.style.setProperty("visibility", "visible", "important");
+		img.style.setProperty("object-fit", "contain", "important");
 	});
 
-	// 2. Replace switcher images by explicit target-key mapping.
+	// 3. Replace remaining upstream switcher images by target-key using square icon priority.
 	document.querySelectorAll("img[src]").forEach((img) => {
 		if (img.closest && img.closest("[data-wl-skip]")) return;
-		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
-		if (mapped && img.getAttribute("src") !== mapped) {
-			img.setAttribute("src", mapped);
-			img.style.visibility = "visible";
+		if (img.closest && img.closest(".navbar-brand, .splash")) return;
+		const appKey = img.getAttribute("src") ? (() => {
+			const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
+			return mapped ? (appKeyForSrc(img.getAttribute("src"))) : null;
+		})() : null;
+		if (appKey !== null) {
+			const target = resolveSquareIcon(config, appKey);
+			if (target && img.getAttribute("src") !== target) {
+				img.setAttribute("src", target);
+				img.style.setProperty("object-fit", "contain", "important");
+				img.style.visibility = "visible";
+			}
 		}
 	});
 
-	// 3. Per-app tiles on the Desk Apps screen.
+	// 4. Per-app tiles on the Desk Apps screen.
 	Object.entries(config.apps || {}).forEach(([app, cfg]) => {
 		if (!cfg || !cfg.is_active) return;
-		const appLogo = resolveAppLogo(config, app);
-		if (!appLogo) return;
+		const appIcon = resolveSquareIcon(config, app);
+		if (!appIcon) return;
 		const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(app) : app;
 		document.querySelectorAll(`[data-app='${escaped}'] img, .app-${escaped} img`).forEach((img) => {
-			if (img.getAttribute("src") !== appLogo) img.setAttribute("src", appLogo);
+			if (img.getAttribute("src") !== appIcon) img.setAttribute("src", appIcon);
+			img.style.setProperty("object-fit", "contain", "important");
 		});
 	});
 
-	// 4. Empty .header-logo slots in sidebar header.
+	// 5. Empty .header-logo slots in sidebar header.
 	document.querySelectorAll(".header-logo").forEach((el) => {
 		if (el.children.length === 0 && !el.querySelector("img")) {
 			const img = document.createElement("img");
-			img.src = globalLogo;
-			img.alt = config.brand_name || "Logo";
+			img.src = squareIcon;
+			img.alt = config.product_name || config.brand_name || "Logo";
 			img.className = "wl-brand-replacement-img";
 			img.style.width = "100%";
 			img.style.height = "100%";
@@ -463,14 +471,24 @@ function applyLogos(config) {
 		}
 	});
 
-	// 5. Optional custom brand inline SVGs scoped inside navbar/sidebar headers only.
+	// 6. Optional custom brand inline SVGs scoped inside navbar/sidebar headers only.
 	document.querySelectorAll(".navbar-brand svg, .sidebar-header svg").forEach((svg) => {
 		const vb = svg.getAttribute("viewBox");
 		if (vb === "0 0 118 118" || vb === "0 0 300 300") {
 			const appKey = vb === "0 0 118 118" ? "helpdesk" : "crm";
-			swapInlineBrandSvg(svg, resolveAppLogo(config, appKey), config.brand_name || "Logo");
+			swapInlineBrandSvg(svg, resolveSquareIcon(config, appKey), config.brand_name || "Logo");
 		}
 	});
+}
+
+function appKeyForSrc(src) {
+	if (!src) return null;
+	if (src.includes("/erpnext/")) return "erpnext";
+	if (src.includes("/hrms/")) return "hrms";
+	if (src.includes("/crm/")) return "crm";
+	if (src.includes("/helpdesk/desk/favicon")) return "helpdesk";
+	if (src.includes("/helpdesk/desk/desk.png") || src.includes("/frappe/")) return "frappe";
+	return null;
 }
 
 function hideAppsOnAppsScreen(config) {
@@ -513,6 +531,10 @@ export function cleanupUiOverrides() {
 		uiObserver.disconnect();
 		uiObserver = null;
 	}
+	if (themeObserver) {
+		themeObserver.disconnect();
+		themeObserver = null;
+	}
 }
 
 export function installUiOverrides(config) {
@@ -529,10 +551,21 @@ export function installUiOverrides(config) {
 	hideOnboardingTours(config);
 	hideSetupWizard(config);
 	applyLogos(config);
+	applyDeskTitle(config);
 	scrubRenderedMenus(document.body, config);
 	hideAppsOnAppsScreen(config);
 	applyCustomCss(config);
 	updateBootAppData(config);
+
+	if (!themeObserver && typeof document !== "undefined" && document.documentElement) {
+		themeObserver = new MutationObserver(() => {
+			if (latestConfig && latestConfig.enabled) applyLogos(latestConfig);
+		});
+		themeObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["data-theme", "data-theme-mode"],
+		});
+	}
 
 	if (!routerBound && typeof frappe !== "undefined" && frappe.router && frappe.router.on) {
 		frappe.router.on("change", () => {
@@ -541,6 +574,7 @@ export function installUiOverrides(config) {
 			patchDesktopAvatar();
 			overrideAboutDialog(latestConfig);
 			applyLogos(latestConfig);
+			applyDeskTitle(latestConfig);
 			scrubRenderedMenus(document.body, latestConfig);
 		});
 		routerBound = true;

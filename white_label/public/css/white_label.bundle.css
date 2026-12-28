@@ -19,6 +19,38 @@
 	pointer-events: none;
 }
 
+/* Prevent wide horizontal logos from distorting inside square icon slots,
+   and size Desk app icons cleanly with crisp 2-line wrapped labels. */
+.desktop-icon img,
+.desktop-icon .icon-container img,
+.app-icon img,
+.app-switcher-menu img,
+.apps-screen img,
+img.app-logo,
+.navbar-brand img,
+.website-logo img {
+	object-fit: contain !important;
+}
+
+.desktop-icon img,
+.desktop-icon .icon-container img {
+	width: 48px !important;
+	height: 48px !important;
+	min-width: 48px;
+	min-height: 48px;
+}
+
+.desktop-icon .icon-title,
+.desktop-icon .desktop-icon-label {
+	white-space: normal !important;
+	overflow: visible !important;
+	text-overflow: clip !important;
+	word-break: break-word;
+	line-height: 1.25;
+	max-width: 104px;
+	text-align: center;
+}
+
 /* Default-hide exact upstream support triggers so there is no flash
    before JS filters dropdown menus. Never hide generic app logos or
    broad image directories here. */

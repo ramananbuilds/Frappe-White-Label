@@ -7,6 +7,7 @@ import re
 import frappe
 
 from white_label.boot import _get_bootinfo_payload
+from white_label.spa_defaults import SPA_DEFAULTS
 from white_label.utils.assets import (
 	DEFAULT_FALLBACK_LOGO,
 	get_image_mime_type,
@@ -15,10 +16,10 @@ from white_label.utils.assets import (
 	sanitize_css_block,
 )
 
-# Frappe SPAs ship their own HTML and don't extend the website base template,
-# so web_include_js never reaches them. We inject the built bundle and
-# server-rendered <title>/meta/favicon through the after_request hook on
-# responses whose path matches a configured SPA prefix.
+# Frappe SPAs (/crm, /helpdesk, /hrms, etc.) ship their own HTML and do not
+# extend the website base template, so web_include_js never reaches them.
+# This after_request hook rewrites <title>, favicons, apple-touch-icon,
+# theme-color, and injects the built SPA bundle on matching prefixes.
 
 INJECTION_MARKER = "<!-- white_label_spa -->"
 LOGIN_BG_MARKER = "<!-- white_label_login_bg -->"
@@ -26,6 +27,10 @@ LOGIN_BG_MARKER = "<!-- white_label_login_bg -->"
 _TITLE_RE = re.compile(r"<title\b[^>]*>.*?</title>", re.IGNORECASE | re.DOTALL)
 _APPLE_TITLE_RE = re.compile(
 	r'(<meta\b[^>]*\bname=["\']apple-mobile-web-app-title["\'][^>]*\bcontent=["\'])[^"\']*(["\'][^>]*>)',
+	re.IGNORECASE,
+)
+_THEME_COLOR_RE = re.compile(
+	r'(<meta\b[^>]*\bname=["\']theme-color["\'][^>]*\bcontent=["\'])[^"\']*(["\'][^>]*>)',
 	re.IGNORECASE,
 )
 _ICON_LINK_RE = re.compile(
@@ -36,8 +41,22 @@ _APPLE_ICON_RE = re.compile(
 	r'(<link\b[^>]*\brel=["\']apple-touch-icon["\'][^>]*\bhref=["\'])[^"\']*(["\'][^>]*>)',
 	re.IGNORECASE,
 )
+_MASK_ICON_RE = re.compile(
+	r'(<link\b[^>]*\brel=["\']mask-icon["\'][^>]*\bhref=["\'])[^"\']*(["\'][^>]*>)',
+	re.IGNORECASE,
+)
 
-_LOGIN_PATHS = frozenset({"/login", "/update-password", "/signup", "/forgot-password"})
+_LOGIN_PATHS = frozenset({
+	"/login",
+	"/update-password",
+	"/signup",
+	"/forgot-password",
+	"/reset-password",
+	"/activate",
+	"/verify-email",
+	"/403",
+	"/404",
+})
 
 
 def after_response(response=None, request=None):
@@ -51,16 +70,21 @@ def after_response(response=None, request=None):
 		if not config or not config.get("enabled"):
 			return
 
-		# Inject login background style strictly on login/auth pages when configured.
 		if path in _LOGIN_PATHS:
 			_inject_login_assets(response, config)
 			return
 
 		match = _match_spa(path, config)
-		if not match:
+		if match:
+			app_name, app_cfg, spa = match
+			_inject_spa_response(response, config, app_name, app_cfg, spa)
 			return
-		app_name, app_cfg, spa = match
-		_inject_spa_response(response, config, app_name, app_cfg, spa)
+
+		# Published Wiki pages live under arbitrary space routes (e.g. /docs/*);
+		# swap ONLY their upstream favicon when White Label is enabled and Wiki
+		# branding has not been explicitly disabled, leaving customer content intact.
+		if "wiki" not in set(config.get("disabled_spa_apps") or []):
+			_rewrite_wiki_page_favicon(response, config)
 	except Exception:
 		try:
 			frappe.log_error(title="white_label.middleware.after_response failed")
@@ -72,7 +96,6 @@ def _should_process(response) -> bool:
 	headers = getattr(response, "headers", None)
 	if not headers:
 		return False
-	# Skip redirects, streaming/passthrough, and pre-compressed responses.
 	status_code = getattr(response, "status_code", 200)
 	if isinstance(status_code, int) and 300 <= status_code < 400:
 		return False
@@ -91,27 +114,50 @@ def _is_html(response) -> bool:
 
 
 def _match_spa(path: str, config: dict) -> tuple[str, dict, dict] | None:
+	# 1. Explicit App Branding Config entries (matches even when per-app is_active=0
+	#    while global White Label is enabled, unless spa.inject_bundle is explicitly False).
 	for app_name, app_cfg in (config.get("apps") or {}).items():
-		if not isinstance(app_cfg, dict) or not app_cfg.get("is_active"):
+		if not isinstance(app_cfg, dict):
 			continue
 		spa = app_cfg.get("spa") or {}
-		if not spa.get("is_spa") or not spa.get("inject_bundle"):
+		if not spa.get("is_spa"):
+			continue
+		if spa.get("inject_bundle") is False and app_cfg.get("is_active"):
 			continue
 		prefix = (spa.get("route_prefix") or "").rstrip("/")
 		if not prefix:
 			continue
-		# /crm matches /crm, /crm/, and /crm/leads (not /crm2)
 		if path == prefix or path.startswith(prefix + "/"):
-			return app_name, app_cfg, spa
+			effective_spa = dict(spa)
+			effective_spa.setdefault("inject_bundle", True)
+			return app_name, app_cfg, effective_spa
+
+	# 2. Fallback to built-in SPA_DEFAULTS prefixes (e.g. before sync_installed_apps runs
+	#    or for newly installed HRMS/CRM/Helpdesk/Wiki), honoring explicit opt-outs.
+	disabled_spa = set(config.get("disabled_spa_apps") or [])
+	for app_name, defaults in SPA_DEFAULTS.items():
+		if app_name in disabled_spa:
+			continue
+		prefix = (defaults.get("route_prefix") or "").rstrip("/")
+		if not prefix:
+			continue
+		if path == prefix or path.startswith(prefix + "/"):
+			app_cfg = (config.get("apps") or {}).get(app_name) or {"is_active": False}
+			effective_spa = {
+				"is_spa": True,
+				"route_prefix": prefix,
+				"inject_bundle": True,
+				"hide_about": list(defaults.get("hide_about") or []),
+				"hide_help": list(defaults.get("hide_help") or []),
+				"hide_onboarding": list(defaults.get("hide_onboarding") or []),
+				"hide_extra": list(defaults.get("hide_extra") or []),
+				"logo_replace": list(defaults.get("logo_replace") or []),
+			}
+			return app_name, app_cfg, effective_spa
 	return None
 
 
 def _resolve_bundled_asset(asset_name: str) -> str | None:
-	"""Resolve a bundle name via Frappe's built assets.json manifest.
-
-	Returns None when no built manifest entry exists so we never emit a
-	fragile fallback to uncompiled ES module source files.
-	"""
 	try:
 		from frappe.utils import get_assets_json
 
@@ -129,12 +175,38 @@ def _safe_inline_json(data: dict) -> str:
 	return raw.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
+def _format_browser_title(config: dict, app_cfg: dict, app_name: str) -> str:
+	custom = (app_cfg.get("custom_title") or "").strip() if app_cfg.get("is_active") else ""
+	brand = (config.get("product_name") or config.get("brand_name") or "").strip()
+	app_label = custom or {
+		"crm": "CRM",
+		"helpdesk": "Helpdesk",
+		"hrms": "HR",
+		"wiki": "Wiki",
+		"lms": "Learning",
+		"insights": "Insights",
+		"builder": "Builder",
+		"drive": "Drive",
+		"gameplan": "Gameplan",
+		"mail": "Mail",
+		"meet": "Meet",
+	}.get(app_name, app_name.replace("_", " ").title())
+	fmt = (config.get("browser_title_format") or "").strip()
+	if fmt and brand:
+		return fmt.replace("{app}", app_label).replace("{brand}", brand)
+	if custom:
+		return custom
+	if brand:
+		return f"{app_label} · {brand}"
+	return app_label
+
+
 def _inject_login_assets(response, config: dict) -> None:
 	assets = config.get("assets") or {}
 	login_bg = safe_public_asset_url(assets.get("login_background"))
-	favicon = safe_public_asset_url(assets.get("favicon")) or safe_public_asset_url(assets.get("logo"))
-	if not login_bg and not favicon:
-		return
+	login_logo = safe_public_asset_url(assets.get("login_logo")) or safe_public_asset_url(assets.get("logo"))
+	favicon = safe_public_asset_url(assets.get("favicon")) or safe_public_asset_url(assets.get("square_icon")) or login_logo
+	brand = (config.get("product_name") or config.get("brand_name") or "").strip()
 
 	try:
 		body = response.get_data(as_text=True)
@@ -145,44 +217,83 @@ def _inject_login_assets(response, config: dict) -> None:
 
 	changed = False
 	if favicon:
-		new_body, subs = _ICON_LINK_RE.subn(rf"\g<1>{html.escape(favicon, quote=True)}\g<2>", body)
+		esc_fav = html.escape(favicon, quote=True)
+		new_body, subs = _ICON_LINK_RE.subn(rf"\g<1>{esc_fav}\g<2>", body)
 		if subs:
 			body = new_body
 			changed = True
+		new_body, subs2 = _APPLE_ICON_RE.subn(rf"\g<1>{esc_fav}\g<2>", body)
+		if subs2:
+			body = new_body
+			changed = True
 
+	if brand and "<title" in body.lower():
+		def _title_sub(m):
+			inner = m.group(0)
+			if re.search(r"frappe|erpnext", inner, re.IGNORECASE):
+				return f"<title>{html.escape(brand, quote=True)}</title>"
+			return inner
+		new_body, subs = _TITLE_RE.subn(_title_sub, body, count=1)
+		if subs and new_body != body:
+			body = new_body
+			changed = True
+
+	style_parts = ["img.app-logo { display: inline-block; visibility: visible; } img.app-logo { object-fit: contain; }"]
 	if login_bg:
 		safe_bg = html.escape(login_bg, quote=True).replace("'", "%27").replace(")", "%29")
-		style = (
-			f"{LOGIN_BG_MARKER}\n"
-			"<style data-wl=\"login-bg\">"
-			"body[data-path=\"login\"], body[data-path=\"signup\"], body[data-path=\"update-password\"] {"
+		style_parts.append(
+			"body[data-path=\"login\"], body[data-path=\"signup\"], body[data-path=\"update-password\"], "
+			"body[data-path=\"forgot-password\"], body[data-path=\"reset-password\"] {"
 			f" background-image: url('{safe_bg}') !important;"
 			" background-size: cover !important;"
 			" background-position: center !important;"
 			" background-repeat: no-repeat !important;"
 			" background-attachment: fixed !important;"
 			"}"
-			"img.app-logo { display: inline-block; visibility: visible; }"
-			"</style>\n"
 		)
-		if "</head>" in body:
-			body = body.replace("</head>", style + "</head>", 1)
-			changed = True
-		elif "</body>" in body:
-			body = body.replace("</body>", style + "</body>", 1)
-			changed = True
+
+	style = f"{LOGIN_BG_MARKER}\n<style data-wl=\"login-bg\">{' '.join(style_parts)}</style>\n"
+	if "</head>" in body:
+		body = body.replace("</head>", style + "</head>", 1)
+		changed = True
+	elif "</body>" in body:
+		body = body.replace("</body>", style + "</body>", 1)
+		changed = True
 
 	if changed:
 		_set_response_body(response, body)
 
 
-def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict) -> str:
-	"""Rewrite <title>, apple-mobile-web-app-title, and favicons before first paint.
+def _rewrite_wiki_page_favicon(response, config: dict) -> None:
+	"""Brand ONLY the upstream Wiki favicon & site suffix on published Wiki pages (/docs/*).
 
-	Replaces the server-side title rewriting previously handled by
-	agency_core.spa_title.
+	Never alters customer document titles or authored content.
 	"""
-	title = (app_cfg.get("custom_title") or config.get("brand_name") or "").strip()
+	try:
+		body = response.get_data(as_text=True)
+	except Exception:
+		return
+	if not body or "frappe-wiki-favicon.png" not in body:
+		return
+
+	assets = config.get("assets") or {}
+	app_cfg = (config.get("apps") or {}).get("wiki") or {}
+	favicon = (
+		safe_public_asset_url(app_cfg.get("custom_favicon"))
+		or safe_public_asset_url(assets.get("favicon"))
+		or safe_public_asset_url(assets.get("square_icon"))
+		or DEFAULT_FALLBACK_LOGO
+	)
+	updated = body.replace("/assets/wiki/images/frappe-wiki-favicon.png", html.escape(favicon, quote=True))
+	brand = (app_cfg.get("custom_title") if app_cfg.get("is_active") else None) or (config.get("product_name") or config.get("brand_name") or "").strip()
+	if brand:
+		updated = updated.replace("| Frappe Wiki</title>", f"| {html.escape(brand, quote=True)}</title>")
+	if updated != body:
+		_set_response_body(response, updated)
+
+
+def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name: str = "") -> str:
+	title = _format_browser_title(config, app_cfg, app_name) if app_name else (app_cfg.get("custom_title") or config.get("brand_name") or "").strip()
 	if title:
 		escaped_title = html.escape(title, quote=True)
 		new_body, subs = _TITLE_RE.subn(f"<title>{escaped_title}</title>", body, count=1)
@@ -194,6 +305,7 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict) -> str:
 	favicon = (
 		safe_public_asset_url(app_cfg.get("custom_favicon"))
 		or safe_public_asset_url(assets.get("favicon"))
+		or safe_public_asset_url(assets.get("square_icon"))
 		or safe_public_asset_url(app_cfg.get("custom_logo"))
 		or safe_public_asset_url(assets.get("logo"))
 		or DEFAULT_FALLBACK_LOGO
@@ -201,7 +313,12 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict) -> str:
 	escaped_favicon = html.escape(favicon, quote=True)
 	body = _ICON_LINK_RE.sub(rf"\g<1>{escaped_favicon}\g<2>", body)
 	body = _APPLE_ICON_RE.sub(rf"\g<1>{escaped_favicon}\g<2>", body)
-	# Keep favicon MIME accurate if we control it (only safe on injected tags).
+	body = _MASK_ICON_RE.sub(rf"\g<1>{escaped_favicon}\g<2>", body)
+
+	primary_color = ((config.get("theme") or {}).get("vars") or {}).get("--wl-primary")
+	if primary_color:
+		body = _THEME_COLOR_RE.sub(rf"\g<1>{html.escape(primary_color, quote=True)}\g<2>", body)
+
 	_ = get_image_mime_type(favicon)
 	return body
 
@@ -214,8 +331,7 @@ def _inject_spa_response(response, config: dict, app_name: str, app_cfg: dict, s
 	if not body:
 		return
 
-	# Always ensure initial <title> & favicon are branded before first paint.
-	updated = _rewrite_spa_head_metadata(body, config, app_cfg)
+	updated = _rewrite_spa_head_metadata(body, config, app_cfg, app_name=app_name)
 
 	if INJECTION_MARKER not in updated:
 		theme_block = _theme_style_block(config)

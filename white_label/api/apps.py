@@ -44,7 +44,8 @@ def get_apps() -> list[dict]:
 		return apps
 
 	apps_cfg = payload.get("apps") or {}
-	global_logo = safe_public_asset_url((payload.get("assets") or {}).get("logo"), fallback=DEFAULT_FALLBACK_LOGO)
+	from white_label.boot import _resolve_square_icon
+
 	branded: list[dict] = []
 
 	for item in apps or []:
@@ -54,6 +55,7 @@ def get_apps() -> list[dict]:
 		try:
 			app_name = item.get("name")
 			cfg = apps_cfg.get(app_name) if isinstance(app_name, str) and app_name else None
+			square_icon = _resolve_square_icon(payload, cfg) or DEFAULT_FALLBACK_LOGO
 			entry = dict(item)
 			if isinstance(cfg, dict) and cfg.get("is_active"):
 				if cfg.get("hide_module_in_apps_screen") or cfg.get("hide_in_navbar"):
@@ -61,13 +63,13 @@ def get_apps() -> list[dict]:
 				if cfg.get("custom_title"):
 					entry["title"] = cfg["custom_title"]
 				custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-				entry["logo"] = custom_logo or global_logo
+				entry["logo"] = custom_logo or square_icon
 				if cfg.get("custom_home_route"):
 					entry["route"] = cfg["custom_home_route"]
 			else:
 				raw_logo = normalize_logo_url(entry.get("logo"))
 				if not raw_logo or raw_logo.startswith(("/assets/frappe/", "/assets/erpnext/", "/assets/hrms/", "/assets/crm/images/logo", "/assets/helpdesk/desk/")):
-					entry["logo"] = global_logo
+					entry["logo"] = square_icon
 				elif not isinstance(entry.get("logo"), str):
 					entry["logo"] = raw_logo
 			branded.append(entry)
@@ -84,7 +86,55 @@ def list_installed_apps() -> list[dict]:
 
 
 @frappe.whitelist()
+def diagnose() -> dict:
+	"""Read-only diagnostics for System Managers: SPA adapter coverage, SVG warnings, and OTP status."""
+	frappe.only_for("System Manager")
+	from white_label.utils.assets import is_svg_url
+
+	installed = frappe.get_installed_apps()
+	payload = _get_bootinfo_payload() or {}
+	abc_map = {
+		d.app_name: d
+		for d in frappe.get_all(
+			"App Branding Config",
+			fields=["app_name", "is_active", "is_spa", "spa_route_prefix", "custom_title", "custom_logo"],
+		)
+	}
+	apps_report = []
+	for app in installed:
+		row = abc_map.get(app) or {}
+		defaults = get_spa_defaults(app)
+		apps_report.append({
+			"app_name": app,
+			"has_branding_row": bool(row),
+			"is_active": bool(row.get("is_active")),
+			"is_spa": bool(row.get("is_spa") or defaults),
+			"route_prefix": row.get("spa_route_prefix") or (defaults or {}).get("route_prefix"),
+			"has_spa_adapter": bool(defaults or row.get("spa_route_prefix")),
+			"svg_custom_logo_under_files": bool(
+				row.get("custom_logo")
+				and str(row.get("custom_logo")).startswith("/files/")
+				and is_svg_url(row.get("custom_logo"))
+			),
+		})
+	return {
+		"enabled": bool(payload.get("enabled")),
+		"brand_name": payload.get("brand_name"),
+		"product_name": payload.get("product_name"),
+		"otp_issuer_name": frappe.db.get_single_value("System Settings", "otp_issuer_name"),
+		"disabled_spa_apps": payload.get("disabled_spa_apps") or [],
+		"svg_warnings": ((payload.get("assets") or {}).get("svg_under_files") or []),
+		"apps": apps_report,
+	}
+
+
+@frappe.whitelist()
 def sync_installed_apps() -> dict:
+	frappe.only_for("System Manager")
+	return _sync_installed_apps_internal()
+
+
+def _sync_installed_apps_internal() -> dict:
 	# Rows for uninstalled apps are intentionally kept so reinstalling
 	# preserves whatever branding the admin had configured.
 	created: list[str] = []

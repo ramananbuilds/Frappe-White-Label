@@ -13,6 +13,8 @@ export const SWITCHER_IMAGE_MAP = {
 	"/assets/hrms/images/frappe-hr-logo.svg": "hrms",
 	"/assets/crm/images/logo.svg": "crm",
 	"/assets/helpdesk/desk/favicon.svg": "helpdesk",
+	"/assets/wiki/images/frappe-wiki-logo.svg": "wiki",
+	"/assets/wiki/images/frappe-wiki-favicon.png": "wiki",
 };
 
 const UPSTREAM_VENDOR_HOSTS = [
@@ -233,6 +235,45 @@ export function resolveApprovedSupport(config) {
 	return { url, label };
 }
 
+export function generateMonogramDataUrl(brandName, bgColor) {
+	const text = String(brandName || "").trim();
+	const raw = text ? text[0].toUpperCase() : "A";
+	const letter = /^[A-Z0-9]$/.test(raw) ? raw : "A";
+	const color = /^#[0-9a-fA-F]{3,8}$/.test(String(bgColor || "").trim()) ? String(bgColor).trim() : "#475569";
+	const svg =
+		`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">` +
+		`<rect width="64" height="64" rx="14" fill="${color}"/>` +
+		`<text x="32" y="34" text-anchor="middle" dominant-baseline="central" ` +
+		`font-family="system-ui,-apple-system,sans-serif" font-size="34" font-weight="700" fill="#FFFFFF">${letter}</text>` +
+		`</svg>`;
+	return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export function resolveSquareIcon(config, appKey) {
+	if (!config) return FALLBACK_LOGO;
+	const appCfg = (config.apps || {})[appKey];
+	// 1. Application-specific square icon
+	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_favicon)) {
+		return appCfg.custom_favicon;
+	}
+	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_logo)) {
+		return appCfg.custom_logo;
+	}
+	const assets = config.assets || {};
+	// 2. Configured square brand icon
+	if (isSafeAssetUrl(assets.square_icon)) return assets.square_icon;
+	// 3. Configured PWA icon
+	if (isSafeAssetUrl(assets.pwa_icon)) return assets.pwa_icon;
+	// 4. Generated neutral branded monogram (never stretches wide horizontal logos!)
+	const brand = config.product_name || config.brand_name;
+	if (brand) {
+		const primary = config.theme && config.theme.vars && config.theme.vars["--wl-primary"];
+		return generateMonogramDataUrl(brand, primary);
+	}
+	// 5. Neutral bundled fallback
+	return FALLBACK_LOGO;
+}
+
 export function resolveAppLogo(config, appKey) {
 	if (!config) return FALLBACK_LOGO;
 	const appCfg = (config.apps || {})[appKey];
@@ -266,7 +307,7 @@ export function resolveAppKeyFromSrc(src) {
 export function resolveLogoForSrc(config, src) {
 	const appKey = resolveAppKeyFromSrc(src);
 	if (!appKey) return null;
-	return resolveAppLogo(config, appKey);
+	return resolveSquareIcon(config, appKey);
 }
 
 export function isVisibilityHidden(config, appCfg, key) {
