@@ -45,6 +45,51 @@ _MASK_ICON_RE = re.compile(
 	r'(<link\b[^>]*\brel=["\']mask-icon["\'][^>]*\bhref=["\'])[^"\']*(["\'][^>]*>)',
 	re.IGNORECASE,
 )
+_LINK_TAG_RE = re.compile(r"<link\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>", re.IGNORECASE | re.DOTALL)
+_ATTR_RE = re.compile(r'([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))')
+_TENANT_MANIFEST_APPS = frozenset({"crm", "helpdesk", "hrms", "wiki"})
+
+
+def _is_manifest_link_tag(tag_html: str) -> bool:
+	for m in _ATTR_RE.finditer(tag_html):
+		name = m.group(1).lower()
+		if name != "rel":
+			continue
+		val = (m.group(2) if m.group(2) is not None else (m.group(3) if m.group(3) is not None else m.group(4) or ""))
+		tokens = {tok.strip().lower() for tok in val.split() if tok.strip()}
+		if "manifest" in tokens:
+			return True
+	return False
+
+
+def _rewrite_manifest_links(body: str, manifest_href: str) -> str:
+	"""Collapse all existing <link rel='manifest'> tags into EXACTLY ONE branded link.
+
+	Handles reversed attribute order, single/double quotes, whitespace/newlines,
+	extra attributes (crossorigin/id/type), and duplicate manifest declarations.
+	"""
+	new_tag = f'<link rel="manifest" href="{html.escape(manifest_href, quote=True)}">'
+	replaced = False
+
+	def _sub(match):
+		nonlocal replaced
+		tag = match.group(0)
+		if not _is_manifest_link_tag(tag):
+			return tag
+		if not replaced:
+			replaced = True
+			return new_tag
+		return ""
+
+	updated = _LINK_TAG_RE.sub(_sub, body)
+	if not replaced:
+		if "</head>" in updated:
+			updated = updated.replace("</head>", f"{new_tag}\n</head>", 1)
+		elif "</body>" in updated:
+			updated = updated.replace("</body>", f"{new_tag}\n</body>", 1)
+		else:
+			updated = f"{updated}\n{new_tag}"
+	return updated
 
 _LOGIN_PATHS = frozenset({
 	"/login",
@@ -318,6 +363,11 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	primary_color = ((config.get("theme") or {}).get("vars") or {}).get("--wl-primary")
 	if primary_color:
 		body = _THEME_COLOR_RE.sub(rf"\g<1>{html.escape(primary_color, quote=True)}\g<2>", body)
+
+	# Rewrite static upstream PWA manifest links to exactly ONE dynamic per-tenant manifest link.
+	disabled_spa = set(config.get("disabled_spa_apps") or [])
+	if app_name in _TENANT_MANIFEST_APPS and app_name not in disabled_spa and config.get("pwa_manifest_enabled", True):
+		body = _rewrite_manifest_links(body, f"/wl-manifest-{app_name}.json")
 
 	_ = get_image_mime_type(favicon)
 	return body

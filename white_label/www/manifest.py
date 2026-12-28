@@ -34,7 +34,37 @@ from white_label.utils.image_optimize import get_optimized_asset_url
 
 no_cache = True
 
-_MANIFEST_PATHS = frozenset({"manifest.json", "wl-manifest.json", "manifest"})
+_MANIFEST_PATHS = frozenset({
+	"manifest.json",
+	"wl-manifest.json",
+	"manifest",
+	"wl-manifest-crm.json",
+	"wl-manifest-helpdesk.json",
+	"wl-manifest-hrms.json",
+	"wl-manifest-wiki.json",
+})
+
+_APP_MANIFEST_DEFAULTS = {
+	"crm": {"label": "CRM", "start_url": "/crm", "scope": "/crm"},
+	"helpdesk": {"label": "Helpdesk", "start_url": "/helpdesk", "scope": "/helpdesk"},
+	"hrms": {"label": "HR", "start_url": "/hrms", "scope": "/hrms"},
+	"wiki": {"label": "Wiki", "start_url": "/wiki-app", "scope": "/wiki-app"},
+}
+
+
+def _app_from_path(path: str | None) -> str | None:
+	p = (path or "").strip("/").lower()
+	if p.startswith("wl-manifest-") and p.endswith(".json"):
+		app = p[len("wl-manifest-"):-len(".json")]
+		if app in _APP_MANIFEST_DEFAULTS:
+			return app
+	try:
+		req_app = (getattr(frappe.local, "form_dict", None) or {}).get("app")
+		if isinstance(req_app, str) and req_app.strip().lower() in _APP_MANIFEST_DEFAULTS:
+			return req_app.strip().lower()
+	except Exception:
+		pass
+	return None
 
 
 def _short_name(brand: str, limit: int = 12) -> str:
@@ -54,22 +84,42 @@ def get_context(context):
 	context.no_cache = 1
 
 
-def _build_manifest_payload() -> dict:
+def _build_manifest_payload(app_name: str | None = None) -> dict:
 	theme_color = "#2D3748"
 	background_color = "#ffffff"
+	app_meta = _APP_MANIFEST_DEFAULTS.get(app_name or "") if app_name else None
+	start_url = app_meta["start_url"] if app_meta else "/desk"
+	scope = app_meta["scope"] if app_meta else "/"
+	manifest_id = f"/{app_name}" if app_meta else "/"
 	try:
 		s = frappe.get_cached_doc("White Label Settings")
 		if not s.enabled or not getattr(s, "pwa_manifest_enabled", 1):
-			brand = frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or DEFAULT_BRAND_NAME or "App"
+			base_name = frappe.get_website_settings("app_name") or frappe.get_system_settings("app_name") or DEFAULT_BRAND_NAME or "App"
+			brand = f"{base_name} {app_meta['label']}" if app_meta else base_name
 			logo = DEFAULT_FALLBACK_LOGO
 			favicon = logo
 			icon_src = logo
 		else:
-			brand = (getattr(s, "product_name", None) or s.brand_name or "").strip() or DEFAULT_BRAND_NAME or "App"
+			base_brand = (getattr(s, "product_name", None) or s.brand_name or "").strip() or DEFAULT_BRAND_NAME or "App"
+			app_custom_title = ""
+			app_icon_override = None
+			if app_name:
+				try:
+					app_cfg = frappe.get_cached_doc("App Branding Config", app_name)
+					if getattr(app_cfg, "is_active", 0):
+						app_custom_title = (getattr(app_cfg, "custom_title", None) or "").strip()
+						app_icon_override = (
+							safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
+							or safe_public_asset_url(getattr(app_cfg, "custom_logo", None))
+						)
+				except Exception:
+					pass
+			brand = app_custom_title or (f"{base_brand} {app_meta['label']}" if app_meta else base_brand)
 			logo = safe_public_asset_url(s.global_logo, fallback=DEFAULT_FALLBACK_LOGO) or DEFAULT_FALLBACK_LOGO
 			favicon = safe_public_asset_url(s.global_favicon, fallback=logo) or logo
 			icon_src = (
-				safe_public_asset_url(getattr(s, "pwa_icon", None))
+				app_icon_override
+				or safe_public_asset_url(getattr(s, "pwa_icon", None))
 				or safe_public_asset_url(getattr(s, "square_icon", None))
 				or safe_public_asset_url(s.global_favicon)
 				or logo
@@ -80,7 +130,7 @@ def _build_manifest_payload() -> dict:
 				if getattr(s, "background_color", None):
 					background_color = s.background_color
 	except Exception:
-		brand = DEFAULT_BRAND_NAME or "App"
+		brand = f"{DEFAULT_BRAND_NAME or 'App'} {app_meta['label']}" if app_meta else (DEFAULT_BRAND_NAME or "App")
 		logo = DEFAULT_FALLBACK_LOGO
 		favicon = logo
 		icon_src = logo
@@ -103,10 +153,11 @@ def _build_manifest_payload() -> dict:
 		icons.append({"src": fav_enc, "sizes": "any", "type": fav_type, "purpose": "any"})
 
 	return {
+		"id": manifest_id,
 		"name": brand,
 		"short_name": _short_name(brand),
-		"start_url": "/desk",
-		"scope": "/",
+		"start_url": start_url,
+		"scope": scope,
 		"display": "standalone",
 		"background_color": background_color,
 		"theme_color": theme_color,
@@ -130,18 +181,23 @@ class ManifestPageRenderer(BaseRenderer):
 		return (self.path or "").strip("/") in _MANIFEST_PATHS
 
 	def render(self) -> Response:
-		payload = _build_manifest_payload()
+		payload = _build_manifest_payload(app_name=_app_from_path(self.path))
 		return Response(
 			json.dumps(payload, indent=2),
 			status=200,
 			mimetype="application/manifest+json",
-			headers={"Cache-Control": "no-cache, must-revalidate"},
+			headers={"Cache-Control": "no-cache, must-revalidate", "Vary": "Host"},
 		)
 
 
 @frappe.whitelist(allow_guest=True)
-def manifest() -> str:
-	payload = _build_manifest_payload()
-	frappe.local.response_headers = {"Content-Type": "application/manifest+json"}
+def manifest(app: str | None = None) -> str:
+	app_clean = app.strip().lower() if isinstance(app, str) and app.strip().lower() in _APP_MANIFEST_DEFAULTS else None
+	payload = _build_manifest_payload(app_name=app_clean)
+	frappe.local.response_headers = {
+		"Content-Type": "application/manifest+json",
+		"Cache-Control": "no-cache, must-revalidate",
+		"Vary": "Host",
+	}
 	frappe.local.response.update({"type": "json", "data": payload})
 	return json.dumps(payload)
