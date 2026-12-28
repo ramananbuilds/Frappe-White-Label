@@ -8,6 +8,35 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.2] - 2026-12-28 (Prerelease)
+
+Second release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release** until staging-only checks pass.
+
+### Added
+
+- Per-app dynamic tenant PWA manifests at `/wl-manifest-crm.json`,
+  `/wl-manifest-helpdesk.json`, `/wl-manifest-hrms.json`, and
+  `/wl-manifest-wiki.json` (also supported via `?app=<name>` on the whitelist
+  endpoint) with distinct `id`, `start_url`, `scope`, `Vary: Host`,
+  `Cache-Control: no-cache, must-revalidate`, and `App Branding Config`
+  title/icon overrides.
+- Regression suite `white_label/tests/test_white_label_rc2.py` covering
+  per-app manifest isolation, reversed/quoted/whitespace/duplicate link
+  rewrites, HTML comments, `<script>`, `<style>`, `<template>`, escaped HTML
+  examples, and Frappe Cloud billing guard behavior.
+
+### Changed
+
+- Hardened `_rewrite_manifest_links()` in `white_label/middleware.py` with a
+  single-pass HTML tokenizer that skips HTML comments, `<script>`, `<style>`,
+  `<template>` blocks, and escaped HTML while collapsing duplicate active
+  `<link rel="manifest">` tags into exactly one branded link.
+- Suppressed `bootinfo.cloud_settings.enabled` on self-hosted sites when
+  `is_fc_site` is falsy **and** either `server_url` targets
+  `frappecloud.com`/`frappe.io` or no Pilot embed `bundle` is configured,
+  preserving legitimate Pilot Cloud Settings embeds.
+
 ## [0.2.0-rc.1] - 2026-12-28 (Prerelease)
 
 First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
@@ -75,6 +104,7 @@ First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
 Initial public release from upstream [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label).
 (Note: this fork tracks its Python package version via PEP 440 starting at `0.2.0rc1` / tag `v0.2.0-rc.1`.)
 
-[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.1...HEAD
+[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.2...HEAD
+[0.2.0-rc.2]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.2
 [0.2.0-rc.1]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.1
 [1.0.0]: https://github.com/whoisshahab/Frappe-White-Label/releases/tag/v1.0.0
