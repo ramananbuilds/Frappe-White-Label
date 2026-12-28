@@ -8,6 +8,25 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.3] - 2026-12-28 (Prerelease)
+
+Third release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release** until staging-only checks pass.
+
+### Fixed
+
+- Preserved distinct per-app Desk icons on Frappe v16 (`ui_overrides.js`):
+  added `resolveDeskIconAppKey()` resolving Frappe v16 `desktop_icons_item.html`
+  attributes (`data-app` → `data-logo`/`src` → `data-id` → `boot.app_data`), and
+  stopped overwriting already-resolved custom non-upstream image URLs with a
+  generic monogram when `appKey` is unknown.
+- Hidden Frappe CRM Dashboard's upstream `"Install Insights"` upsell button
+  (`spa_overrides.js:scrubDashboardPromotions()`) when
+  `hide_promotional_integrations !== false`, preserving `Refresh`, `Edit`, and
+  explicit opt-out.
+- Added runtime JS regression assertions for both fixes in
+  `white_label/tests/test_js_overrides.mjs`.
+
 ## [0.2.0-rc.2] - 2026-12-28 (Prerelease)
 
 Second release candidate for multi-tenant Frappe v15 & v16 white-label branding.
@@ -104,7 +123,8 @@ First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
 Initial public release from upstream [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label).
 (Note: this fork tracks its Python package version via PEP 440 starting at `0.2.0rc1` / tag `v0.2.0-rc.1`.)
 
-[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.2...HEAD
+[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.3...HEAD
+[0.2.0-rc.3]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.3
 [0.2.0-rc.2]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.2
 [0.2.0-rc.1]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.1
 [1.0.0]: https://github.com/whoisshahab/Frappe-White-Label/releases/tag/v1.0.0
