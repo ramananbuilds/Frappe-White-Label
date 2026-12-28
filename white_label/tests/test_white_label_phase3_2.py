@@ -343,6 +343,12 @@ class TestSetupLoopAndWikiBranding(unittest.TestCase):
 		self.assertEqual(set_calls[0][1], "demo1")
 		self.assertEqual(set_calls[0][2]["title"], "Welcome to Beta Portal")
 
+	def test_wiki_welcome_rebrand_runs_on_late_branding_save(self):
+		inst = WhiteLabelSettings.__new__(WhiteLabelSettings)
+		with mock.patch.object(wl_install, "_rebrand_default_wiki_welcome", return_value=1) as rebrand_mock:
+			inst._sync_wiki_welcome_demo()
+			rebrand_mock.assert_called_once()
+
 	def test_wiki_favicon_middleware_preserves_doc_content_and_respects_disable(self):
 		from white_label import middleware
 

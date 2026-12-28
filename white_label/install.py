@@ -95,6 +95,7 @@ def _rebrand_default_wiki_welcome() -> int:
 def after_migrate() -> None:
 	_sync_installed_apps_internal()
 	_migrate_new_defaults()
+	_rebrand_default_wiki_welcome()
 	_generate_asset_derivatives()
 	_sync_otp_and_navbar()
 	clear_cache()

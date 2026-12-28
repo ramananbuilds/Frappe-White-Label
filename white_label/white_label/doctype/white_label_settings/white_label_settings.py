@@ -103,9 +103,18 @@ class WhiteLabelSettings(Document):
 		if self.enabled:
 			self._sync_otp_issuer()
 			self._sync_navbar_app_logo()
+			self._sync_wiki_welcome_demo()
 		else:
 			self.restore_persistent_settings()
 		self._invalidate_text_rules()
+
+	def _sync_wiki_welcome_demo(self) -> None:
+		try:
+			from white_label.install import _rebrand_default_wiki_welcome
+
+			_rebrand_default_wiki_welcome()
+		except Exception:
+			pass
 
 	def restore_persistent_settings(self) -> dict[str, str]:
 		"""Restore managed persistent fields only when admin has not overridden them."""
