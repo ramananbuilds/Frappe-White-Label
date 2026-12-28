@@ -408,6 +408,7 @@ export function resolveDeskIconAppKey(img, config) {
 			if (!cfg) continue;
 			if (key.toLowerCase() === dataId) return key;
 			if (cfg.custom_title && String(cfg.custom_title).trim().toLowerCase() === dataId) return key;
+			if (cfg.original_title && String(cfg.original_title).trim().toLowerCase() === dataId) return key;
 		}
 		const bootApps = (typeof frappe !== "undefined" && frappe && frappe.boot && Array.isArray(frappe.boot.app_data))
 			? frappe.boot.app_data
@@ -417,6 +418,33 @@ export function resolveDeskIconAppKey(img, config) {
 			const title = String(meta.app_title || "").trim().toLowerCase();
 			const name = String(meta.app_name || "").trim().toLowerCase();
 			if (dataId === title || dataId === name) return meta.app_name || null;
+		}
+		const appsDataList = (typeof frappe !== "undefined" && frappe && frappe.boot && frappe.boot.apps_data && Array.isArray(frappe.boot.apps_data.apps))
+			? frappe.boot.apps_data.apps
+			: [];
+		for (const item of appsDataList) {
+			if (!item) continue;
+			const title = String(item.title || "").trim().toLowerCase();
+			const name = String(item.name || "").trim().toLowerCase();
+			if (dataId === title || dataId === name) return item.name || null;
+		}
+		const labelFallback = {
+			erp: "erpnext",
+			erpnext: "erpnext",
+			hr: "hrms",
+			"frappe hr": "hrms",
+			hrms: "hrms",
+			crm: "crm",
+			"frappe crm": "crm",
+			helpdesk: "helpdesk",
+			"frappe helpdesk": "helpdesk",
+			framework: "frappe",
+			"frappe framework": "frappe",
+			wiki: "wiki",
+			"frappe wiki": "wiki",
+		};
+		if (Object.prototype.hasOwnProperty.call(labelFallback, dataId)) {
+			return labelFallback[dataId];
 		}
 	}
 	return null;
@@ -598,6 +626,9 @@ export function cleanupUiOverrides() {
 	if (themeObserver) {
 		themeObserver.disconnect();
 		themeObserver = null;
+	}
+	if (typeof document !== "undefined" && document.head && document.head.querySelectorAll) {
+		document.head.querySelectorAll("style[data-wl]").forEach((el) => el.remove());
 	}
 }
 

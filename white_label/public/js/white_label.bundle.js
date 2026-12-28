@@ -1,5 +1,5 @@
 // Desk entry. Loaded by app_include_js inside /desk and /app/*.
-import { getConfig, getMergedTextReplacements, debug } from "./modules/config";
+import { getConfig, getMergedTextReplacements, debug, installExtraAssets } from "./modules/config";
 import { installTextReplacer } from "./modules/text_replacer";
 import { installLinkBlocker } from "./modules/link_blocker";
 import { installUiOverrides } from "./modules/ui_overrides";
@@ -25,6 +25,7 @@ function start() {
 	});
 
 	installLinkBlocker(config.url_policy || {});
+	installExtraAssets(config);
 
 	// Re-apply idempotently when Desk refreshes toolbar or finishes booting.
 	if (typeof $ !== "undefined") {

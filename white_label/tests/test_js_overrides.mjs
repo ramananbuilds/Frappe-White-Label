@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { filterDropdownOptions, installUiOverrides, cleanupUiOverrides, resolveDeskIconAppKey } from "../public/js/modules/ui_overrides.js";
+import { installExtraAssets } from "../public/js/modules/config.js";
 import { scrubDashboardPromotions } from "../public/js/modules/spa_overrides.js";
 import {
 	isGenericSupportLabel,
@@ -189,5 +190,35 @@ assert.equal(btnEdit.styles.display, undefined, "Edit button must remain visible
 const btnInsightsOptOut = makeBtn("Install Insights");
 scrubDashboardPromotions({ nodeType: 1, querySelectorAll: () => [btnInsightsOptOut] }, { visibility: { hide_promotional_integrations: false } }, "crm");
 assert.equal(btnInsightsOptOut.styles.display, undefined, "Install Insights must remain visible when explicitly opted out");
+
+// 7. Regression (Stage 2E.1): installExtraAssets loads valid JS/CSS and rejects unsafe/private URLs.
+const appended = [];
+const prevDoc = globalThis.document;
+const prevWin = globalThis.window;
+globalThis.window = { location: { origin: "https://tenant.example" } };
+globalThis.document = {
+	head: {
+		querySelector: () => null,
+		appendChild: (el) => appended.push(el),
+	},
+	createElement: (tag) => ({ tag, setAttribute(k, v) { this[k] = v; } }),
+};
+try {
+	installExtraAssets({
+		enabled: true,
+		advanced: {
+			extra_css: ["/files/custom.css", "javascript:alert(1)", "/private/files/secret.css"],
+			extra_js: ["https://cdn.example/helper.js", "/private/files/secret.js"],
+		},
+	});
+	assert.equal(appended.length, 2, "Only safe public CSS and JS URLs must be appended");
+	assert.equal(appended[0].tag, "link");
+	assert.equal(appended[0].href, "/files/custom.css");
+	assert.equal(appended[1].tag, "script");
+	assert.equal(appended[1].src, "https://cdn.example/helper.js");
+} finally {
+	globalThis.document = prevDoc;
+	globalThis.window = prevWin;
+}
 
 console.log("test_js_overrides.mjs: ALL PASSED");

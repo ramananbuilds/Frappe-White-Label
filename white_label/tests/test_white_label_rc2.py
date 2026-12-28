@@ -195,11 +195,32 @@ class TestSelfHostedCloudBillingGuard(unittest.TestCase):
 	def test_preserves_legitimate_pilot_embed_on_self_hosted_site(self):
 		bi = types.SimpleNamespace(
 			is_fc_site=0,
-			cloud_settings={"enabled": True, "server_url": "http://pilot-admin.local", "bundle": {"js": "/_pilot/embed/cloud-settings/cloud-settings.js"}},
+			cloud_settings={
+				"enabled": True,
+				"provider": "frappe_cloud",
+				"server_url": "https://pilot.example.com",
+				"account_url": "https://billing.example.com",
+				"bundle": {"js": "/_pilot/embed/cloud-settings/cloud-settings.js"},
+			},
 		)
 		with mock.patch.object(boot, "_get_bootinfo_payload", return_value={"enabled": True, "brand_name": "Acme"}):
 			boot.extend_bootinfo(bi)
 		self.assertTrue(bi.cloud_settings["enabled"])
+
+	def test_suppresses_unconfigured_local_pilot_billing_417(self):
+		bi = types.SimpleNamespace(
+			is_fc_site=0,
+			cloud_settings={
+				"enabled": True,
+				"provider": "frappe_cloud",
+				"server_url": "http://pilot-admin.local",
+				"account_url": None,
+				"bundle": {"js": "/_pilot/embed/cloud-settings/cloud-settings.js"},
+			},
+		)
+		with mock.patch.object(boot, "_get_bootinfo_payload", return_value={"enabled": True, "brand_name": "Acme"}):
+			boot.extend_bootinfo(bi)
+		self.assertFalse(bi.cloud_settings["enabled"])
 
 	def test_preserves_genuine_fc_site(self):
 		bi = types.SimpleNamespace(is_fc_site=1, cloud_settings={"enabled": True, "server_url": "https://frappecloud.com"})
