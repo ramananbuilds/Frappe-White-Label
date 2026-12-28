@@ -454,9 +454,21 @@ class TestPrintOverridesAndCoexistence(unittest.TestCase):
 		fake_pdf = types.ModuleType("frappe.utils.pdf")
 		fake_pdf.get_pdf = lambda html, options=None, output=None: b"%PDF"
 		print_overrides._PATCHED = False
+		utils_mod = sys.modules.get("frappe.utils")
+		orig_attr = getattr(utils_mod, "pdf", None) if utils_mod is not None else None
 		with patch.dict(sys.modules, {"frappe.utils.pdf": fake_pdf}):
-			print_overrides.install_once()
-			print_overrides._install_printview_patch()
+			if utils_mod is not None:
+				utils_mod.pdf = fake_pdf
+			try:
+				print_overrides.install_once()
+				print_overrides._install_printview_patch()
+			finally:
+				if utils_mod is not None:
+					if orig_attr is None:
+						if hasattr(utils_mod, "pdf"):
+							delattr(utils_mod, "pdf")
+					else:
+						utils_mod.pdf = orig_attr
 		self.assertTrue(getattr(fake_pdf, "_wl_wrapped", False))
 		self.assertTrue(print_overrides._PATCHED)
 
