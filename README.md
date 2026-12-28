@@ -1,159 +1,183 @@
 # White Label
 
-A Frappe app for rebranding Frappe and ERPNext. Per-app settings, theme tokens,
-text rewrites, link blocking, and works inside the Desk, the portal and the
-standalone Vue SPAs (CRM, Helpdesk, Drive, Gameplan, Insights, Builder, Mail,
-Meet, LMS).
+A reusable, multi-tenant Frappe app for rebranding Frappe and ERPNext across
+Desk, portal/auth pages, outgoing emails, print/PDF previews, PWA manifests,
+and standalone Vue SPAs (CRM, Helpdesk, HRMS, Wiki, Drive, Gameplan, Insights,
+Builder, Mail, Meet, LMS).
 
-## Why this exists
+Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
+Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-We kept finding ourselves grepping through `frappe/`, `erpnext/` and various
-SPA frontends to strip the vendor name out of a deployment. Customer asks for
-their logo in the navbar, the next one wants the "About" dialog gone, then
-links to `frappe.io` to disappear. Doing it by hand is fragile and survives
-exactly one `bench update`.
+> **Current prerelease:** `v0.2.0-rc.1` (PEP 440 Python package version: `0.2.0rc1`).
+> Verified on CI for both **Frappe `version-15`** and **Frappe `version-16`**.
+> Treat as a **release candidate** until your staging environment passes the
+> [staging checklist](#known-limitations--staging-checklist).
 
-This app puts all of that behind a settings UI. One DocType for global
-settings, one row per installed app for per-app overrides. No core patching.
+## Features
 
-## What it does
+- **Per-site multi-tenant branding:** Every Frappe site keeps independent
+  settings, assets, cache entries, OTP issuer, and app overrides. Zero
+  hardcoded tenant or company identities.
+- **5-tier square icon priority:** Resolves square Desk/dock/switcher icons in
+  order: app-specific icon → `square_icon` → `pwa_icon` → generated neutral SVG
+  monogram → neutral bundled fallback. Wide horizontal logos are never
+  stretched into square slots.
+- **Auth, dark mode & Desk:** Server-rendered `login_logo`, `favicon`, and
+  `splash_image`, live `dark_logo` swap via `themeObserver`, `48×48px` Desk
+  icons with 2-line wrapped labels, and configurable `"Framework"` display
+  title through `App Branding Config`.
+- **Safe setup & onboarding:** Never falsifies `setup_complete` or overrides
+  `frappe.setup.show`. `hide_onboarding_tours` clears tours independently, and
+  **Suppress Post-Setup Prompts** (`hide_setup_wizard`) only hides optional
+  prompts once initial setup is complete.
+- **Reversible persistent settings:** Records original and managed values for
+  `Navbar Settings.app_logo` and `System Settings.otp_issuer_name` so
+  disabling or uninstalling restores originals **only** when an administrator
+  has not subsequently overridden them. Legacy unrecorded values are left
+  untouched conservatively.
+- **Standalone Vue SPA adapters:** Built-in defaults for `/crm`, `/helpdesk`,
+  `/hrms`, `/wiki-app`, `/drive`, `/g`, `/insights`, `/builder`, `/mail`,
+  `/meet`, and `/lms` — including CRM setup promotional card hiding, Helpdesk
+  setup logo preview replacement (with honest telemetry consent), and Wiki
+  `/docs/*` favicon + untouched demo welcome page sync.
+- **Email MIME preservation:** Recursive MIME rewriting touches **only** the
+  intended outgoing body parts. Text, HTML, binary, inline (`Content-ID`),
+  named, embedded (`message/rfc822`), and `multipart/signed`/`encrypted`/`report`
+  attachments are preserved byte-for-byte.
+- **Diagnostics API:** `white_label.api.apps.diagnose()` (System Manager
+  only) reports SPA adapter coverage, `disabled_spa_apps`, OTP issuer status,
+  and `/files/*.svg` warnings.
 
-**Branding**
+## Compatibility Matrix
 
-- App name, logo, favicon, publisher, description, home route - per installed app
-- Global brand name, tagline, support contact
-- Global logo and favicon as fallback
+| Component | Tested Version / Target | Status |
+|---|---|---|
+| Frappe Framework | `version-15` (Python 3.11, Node 18, MariaDB 10.6) | CI verified |
+| Frappe Framework | `version-16` (Python 3.14, Node 24, MariaDB 11.8) | CI + live lab verified |
+| ERPNext | `v16` | Verified |
+| Frappe HRMS | `v16` | Verified (desktop & mobile employee view) |
+| Frappe CRM | `v16` | Verified (setup & list views) |
+| Frappe Helpdesk | `v16` | Verified (setup, telemetry consent & tickets) |
+| Frappe Wiki | `v3.7.0` (`/wiki-app` + `/docs/*`) | Verified (favicon, sidebar icon, untouched demo page) |
+| Frappe Telephony | `v0.0.1` | Verified via integrated CRM Call Logs |
+| Redis | `7-alpine` | CI verified |
 
-**Theme**
+## Installation
 
-- Primary / text / link / background / surface / border colour tokens
-- Navbar and sidebar background and text colours
-- Status colours (success / warning / danger / info)
-- Body, heading and monospace font stacks
-- Base font size, heading weight, border radius, card shadow
-- Navbar height, sidebar width
-- Google Fonts import URL
-- Free-form `--var: value` declarations for the long tail
-
-**Visibility**
-
-- Hide About dialog, Help menu, Keyboard Shortcuts, Release Notes
-- Hide Setup Wizard, Onboarding Tours
-- Hide "Powered by" footer
-- Per-app: hide from Apps screen, hide from navbar switcher
-
-**Text rewrite**
-
-- Find / Replace pairs, plain or regex, case sensitive, whole word
-- Runs over DOM text nodes, attributes (`title`, `alt`, `placeholder`,
-  `aria-label`, `data-original-title`), `<title>`, `<meta>` and HTML emails
-- Per-app rules layered on top of global rules
-- Default rules strip "Frappe", "ERPNext", "Frappe Framework"
-
-**URL policy**
-
-- Patterns block, remove, or redirect outbound links
-- Defaults cover `frappe.io`, `erpnext.com`, `docs.erpnext.com`,
-  `discuss.frappe.io`, `github.com/frappe`, and the various social handles
-- Acts on rendered anchors, click events (capture phase) and `window.open`
-
-**SPA coverage**
-
-- HTML response middleware injects a bundle on configured route prefixes
-- Ships defaults for `/crm`, `/helpdesk`, `/drive`, `/g`, `/insights`,
-  `/builder`, `/mail`, `/meet`, `/lms`
-- Re-applies on `pushState` / `popstate` so client-side navigation can't
-  miss it
-
-**Server-side surfaces**
-
-- Outgoing emails (subject, body, sender display name)
-- Generated PDFs (HTML run through replacements before wkhtmltopdf)
-- Print preview HTML
-- OTP issuer name on 2FA QR codes
-- `/manifest.json` for PWA installs
-
-## Install
+### 1. Standard Frappe Bench (pinned prerelease)
 
 ```bash
 cd ~/frappe-bench
-bench get-app white_label https://github.com/whoisshahab/Frappe-White-Label
+bench get-app --branch v0.2.0-rc.1 https://github.com/ramananbuilds/Frappe-White-Label
 bench --site <site> install-app white_label
+bench --site <site> migrate
 bench build --app white_label
 bench --site <site> clear-cache
 bench restart
 ```
 
-That's the whole setup. The install hook seeds default text rules and URL
-patterns. A row is created for every installed app, with sensible SPA
-defaults for the apps that ship a separate frontend.
+### 2. Docker Custom Applications (`apps.json` / `Dockerfile`)
 
-## Configure
+Add the pinned ref to your image build (`apps.json` or `Dockerfile`):
 
-1. Open `White Label Settings`. Set Brand Name, upload logos, pick colours
-   and fonts.
-2. Open the `App Branding Config` list. You'll see one row per installed
-   app. Open the apps you want to override, set custom title / logo /
-   visibility flags, save.
-3. Saving any settings doc clears the 5 minute payload cache. The next page
-   load reflects the changes.
-
-## How it works
-
-```
-DocTypes
-  White Label Settings         - global, theme, URL policy, defaults
-  App Branding Config          - per app, optional SPA overrides
-  Branding Text Replacement    - child table (find/replace pairs)
-  Blocked URL Pattern          - child table (host/regex patterns)
-
-Server
-  boot.py                      - extend_bootinfo, mutates app_data + navbar
-  middleware.py                - after_request, injects SPA bundle + theme
-  email.py                     - doc_events on Email Queue + Communication
-  print_overrides.py           - wraps frappe.utils.pdf.get_pdf
-  www/manifest.py              - dynamic /manifest.json
-  utils/text_replacer.py       - shared rule compiler
-
-Client
-  white_label.bundle.js        - desk
-  white_label_web.bundle.js    - portal / website
-  white_label_spa.bundle.js    - injected into SPAs
-  modules/
-    text_replacer.js           - TreeWalker + MutationObserver
-    link_blocker.js            - anchors + click capture + window.open
-    ui_overrides.js            - About / Help / Tours / logos
-    spa_overrides.js           - hide-by-selector + logo swap
-    theme.js                   - CSS variables on :root
-    config.js                  - payload + per-app rule merge
+```dockerfile
+ARG WHITE_LABEL_REF=v0.2.0-rc.1
+RUN bench get-app --branch ${WHITE_LABEL_REF} https://github.com/ramananbuilds/Frappe-White-Label
 ```
 
-For the longer version see [docs/architecture.md](docs/architecture.md).
+Then run `bench build --app white_label` during the image build and
+`bench --site <site> install-app white_label` + `migrate` per site.
 
-## Status
+### 3. Frappe Pilot
 
-Frappe v15 and v16. Tested with ERPNext v15, HRMS, Lending, India
-Compliance, Payments, Print Designer, CRM v2, Helpdesk v2, Drive, Gameplan,
-Insights, Builder.
+Install the app into your Pilot-managed bench from Git using tag
+`v0.2.0-rc.1` (repository `https://github.com/ramananbuilds/Frappe-White-Label`),
+then install `white_label` on each tenant site individually. Prefer PNG or WebP
+for uploaded logos and favicons because Pilot's production Nginx configuration
+serves `/files/*.svg` with `Content-Disposition: attachment`.
 
-The app fails open. If reading the settings throws, the client gets
-`{enabled: false}` and the Desk loads exactly as if this app were not
-installed. There is no production fail mode where the Desk becomes
-unreachable because branding broke.
+### 4. Upgrading Existing Sites
 
-Native mobile apps (Frappe HR mobile, Drive mobile) are out of scope.
-They have no DOM to manipulate.
+```bash
+cd ~/frappe-bench/apps/white_label
+git fetch --tags origin
+git checkout v0.2.0-rc.1
+cd ~/frappe-bench
+bench --site <site> migrate
+bench build --app white_label
+bench --site <site> clear-cache
+bench --site <site> clear-website-cache
+bench restart
+```
 
-## Author
+Upgrade notes:
+- Existing `White Label Settings` values and uploaded assets are preserved.
+- `hide_promotional_integrations` migrates once to `1` unless an admin
+  explicitly saved `0` (tracked via `wl:promo_explicit_opt_out`).
+- On `after_migrate` and settings save, Wiki's demo welcome document is
+  rebranded **only** if both title (`"Welcome to Frappe Wiki"`) and content
+  (`"# Welcome to Frappe Wiki!"`) are completely untouched.
 
-Shahab Alam &middot; <whoisshahab@gmail.com> &middot;
-[github.com/whoisshahab](https://github.com/whoisshahab)
+## Configuration
+
+1. Open **White Label Settings** (Single DocType):
+   - **Master:** `enabled`, `brand_name`, `product_name`, `company_name`,
+     `tagline`, `browser_title_format` (e.g. `{app} · {brand}`).
+   - **Help & Support:** `support_email`, `support_url`, `docs_url`,
+     `website_url` (upstream vendor domains are rejected automatically).
+   - **Logos & Icons:** `global_logo` (wide), `square_icon` (1:1), `dark_logo`,
+     `login_logo`, `navbar_logo`, `global_favicon`, `pwa_icon`, `splash_image`,
+     `login_background`, `email_logo`, `print_logo`. Prefer PNG or WebP.
+   - **Visibility:** `hide_about_dialog`, `hide_help_menu`,
+     `hide_setup_wizard` (*Suppress Post-Setup Prompts*),
+     `hide_onboarding_tours`, `hide_keyboard_shortcuts`, `hide_powered_by`,
+     `hide_release_notes`, `hide_promotional_integrations`,
+     `allow_telemetry_prompts`.
+   - **Theme & Policies:** colour tokens, typography, shape/layout, URL policy,
+     global text replacements, email/PDF/OTP/PWA toggles, and custom CSS.
+2. Open **App Branding Config** (one row per installed app) to set
+   `custom_title` (including overriding `"Framework"`), `custom_logo`,
+   `custom_favicon`, `custom_home_route`, or disable SPA injection per app.
+3. Run diagnostics as System Manager:
+   `GET /api/method/white_label.api.apps.diagnose`
+
+## Testing & CI
+
+```bash
+# Standalone unit & regression tests (no bench required)
+python -m unittest discover -s white_label/tests -p "test_white_label*.py" -v
+
+# JavaScript override regression tests
+npx esbuild white_label/tests/test_js_overrides.mjs --bundle --platform=node --format=esm --outfile=/tmp/test_js_overrides.bundle.mjs
+node /tmp/test_js_overrides.bundle.mjs
+
+# Linter
+ruff check white_label
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs Ruff, JSON validation, ES
+module syntax checks, independent/explicit/reversed/`discover` Python test
+orders, `esbuild` JS regression tests, and full Bench integration suites for
+both `version-15` and `version-16`.
+
+## Known Limitations & Staging Checklist
+
+Before promoting `v0.2.0-rc.1` to production, verify on a native Linux staging
+environment:
+
+- Binary PDF generation via `wkhtmltopdf` (invoices, quotations, custom
+  letterheads, `print_logo`).
+- HTTPS PWA installation and service-worker cache refresh after changing
+  `pwa_icon`.
+- Production Nginx `/files/*.svg` download headers (use PNG/WebP; verify
+  `diagnose()` returns `svg_warnings: []`).
+- Production Gunicorn cross-tenant missing-file `404` responses.
+- Fresh-site mandatory initial setup wizard walkthrough end-to-end.
+- Full (non-sampled) encrypted credential recovery drill across all `__Auth`
+  records during backup restoration.
+- High-resolution production brand raster icons (no tiny bitmap test fonts).
+- Native mobile apps (Frappe HR mobile, Drive mobile) are outside DOM scope.
 
 ## License
 
 MIT. See [license.txt](license.txt).
-
-## Contributing
-
-PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and
-[docs/development.md](docs/development.md).
