@@ -8,6 +8,28 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
+Patch release improving master horizontal navbar logo sharpness, sizing, and
+alignment across Desktop and Mobile in light and dark modes.
+
+### Fixed
+
+- **Crisp HiDPI navbar & dark logos (`boot.py`, `utils/image_optimize.py`):**
+  Generated `logo`, `navbar_logo`, and `dark_logo` derivatives using `kind="logo"`
+  (`512px` max width, `square_pad=False`) instead of `kind="icon"` (`128px`),
+  eliminating upscaled blurriness on wide horizontal logos.
+- **Navbar logo sizing & exact `16px` left spacing (`ui_overrides.js`):**
+  Defaulted Desktop height to `22px` (max width `120px`), Mobile height to `19px`
+  (max width `110px`), `object-fit: contain`, vertical centering, preserved horizontal
+  light/dark switching, and matched Frappe v16's `<div class="navbar-home">` so both
+  Desktop and Mobile align at exact `16px` left spacing without altering native navbar height.
+
+### Added
+
+- **Configurable `navbar_logo_height` (`White Label Settings`):**
+  Optional integer field (default `22px`, clamped `12–48px`) shipped in `as_payload()`.
+
 ## [0.3.0] - 2026-12-29
 
 First stable `0.3.0` release adding modular multi-application adapters, automatic
