@@ -75,10 +75,20 @@ function applyVisibilityCss(visibility) {
 	if (visibility.hide_flow_utility) {
 		rules.push("button.dock-item[aria-label='Flow'], button[aria-label='Flow'].dock-item{display:none !important;}");
 	}
-	rules.push(
-		"@media (max-width: 640px){.navbar-brand img, .desktop-header img, .navbar-home img{max-width:110px !important;max-height:28px !important;width:auto !important;object-fit:contain !important;}}"
-	);
 	ensureStyleTag("visibility", rules.join("\n"));
+}
+
+function applyNavbarLogoCss(config) {
+	const raw = Number(config && config.navbar_logo_height);
+	const desktopH = Number.isFinite(raw) && raw > 0 ? Math.max(12, Math.min(48, Math.round(raw))) : 22;
+	const mobileH = Math.max(18, Math.min(20, Math.round(desktopH * 0.86)));
+	const rules = [
+		`.navbar-brand, a.navbar-home, .desktop-header .navbar-home { display: inline-flex !important; align-items: center !important; padding-left: 16px !important; margin-left: 0 !important; }`,
+		`.navbar-brand > .navbar-home, .navbar-brand .navbar-home { padding-left: 0 !important; }`,
+		`.navbar-brand img, .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${desktopH}px !important; max-height: ${desktopH}px !important; max-width: 120px !important; width: auto !important; object-fit: contain !important; display: block !important; vertical-align: middle !important; }`,
+		`@media (max-width: 640px) { .navbar-brand img, .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${mobileH}px !important; max-height: 20px !important; max-width: 110px !important; width: auto !important; } }`,
+	];
+	ensureStyleTag("navbar-logo", rules.join("\n"));
 }
 
 /**
@@ -491,11 +501,7 @@ function applyLogos(config) {
 		if (img.closest && img.closest(".desktop-icon, .app-icon, .app-switcher-menu, .apps-screen")) return;
 		const src = img.getAttribute("src") || "";
 		const isSplash = Boolean(img.closest && img.closest(".splash"));
-		const isMobileViewport = typeof window !== "undefined" && window.innerWidth && window.innerWidth <= 640;
-		const isDesktopHeader = Boolean(img.closest && img.closest(".desktop-header, .navbar-home"));
-		const target = isSplash && isSafeAssetUrl(assets.splash)
-			? assets.splash
-			: (isMobileViewport && isDesktopHeader && squareIcon ? squareIcon : navbarLogo);
+		const target = isSplash && isSafeAssetUrl(assets.splash) ? assets.splash : navbarLogo;
 		const isManagedBrandLogo = (
 			!src
 			|| src.includes("/frappe/")
@@ -505,7 +511,6 @@ function applyLogos(config) {
 			|| src === assets.logo
 			|| src === assets.navbar_logo
 			|| src === assets.dark_logo
-			|| src === squareIcon
 			|| (img.dataset && img.dataset.wlManaged === "1")
 		);
 		if (isManagedBrandLogo) {
@@ -665,6 +670,7 @@ export function installUiOverrides(config) {
 	patchFrappeDropdown();
 	patchDesktopAvatar();
 	applyVisibilityCss(config.visibility || {});
+	applyNavbarLogoCss(config);
 	overrideAboutDialog(config);
 	hideOnboardingTours(config);
 	hideSetupWizard(config);

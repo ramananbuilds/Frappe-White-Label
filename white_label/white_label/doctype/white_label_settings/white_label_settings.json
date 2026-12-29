@@ -26,6 +26,7 @@
   "dark_logo",
   "login_logo",
   "navbar_logo",
+  "navbar_logo_height",
   "column_break_assets",
   "global_favicon",
   "pwa_icon",
@@ -219,6 +220,13 @@
    "fieldtype": "Attach Image",
    "label": "Navbar Logo",
    "description": "Optional override for the top navbar logo. Falls back to Primary Wide Logo."
+  },
+  {
+   "fieldname": "navbar_logo_height",
+   "fieldtype": "Int",
+   "label": "Navbar Logo Height (px)",
+   "default": "22",
+   "description": "Desktop top navbar logo height in pixels (default: 22px, max width: 120px; mobile scales to 19px)."
   },
   {
    "fieldname": "column_break_assets",

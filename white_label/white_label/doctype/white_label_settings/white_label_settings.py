@@ -390,8 +390,15 @@ class WhiteLabelSettings(Document):
 			if val and str(val).strip().lower().startswith("/private/"):
 				private_warning_fields.append(fname)
 
+		try:
+			_raw_nav_h = int(getattr(self, "navbar_logo_height", None) or 22)
+		except Exception:
+			_raw_nav_h = 22
+		navbar_logo_height = max(12, min(48, _raw_nav_h))
+
 		return {
 			"enabled": bool(self.enabled),
+			"navbar_logo_height": navbar_logo_height,
 			"brand_name": brand or None,
 			"product_name": product or None,
 			"company_name": (getattr(self, "company_name", None) or "").strip() or None,
