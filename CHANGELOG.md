@@ -8,6 +8,38 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+First stable `0.2.0` release of the maintained multi-tenant Frappe v15 & v16
+white-label application, promoted directly from verified prerelease
+[`v0.2.0-rc.7`](https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.7)
+with no functional code changes.
+
+### Summary of Changes Since `1.0.0` (Upstream Baseline)
+
+- **Multi-tenant branding & zero hardcoded identities:** Per-site settings,
+  assets, cache keys, OTP issuer, browser title format, and `App Branding Config`
+  overrides across Desk, portal/auth, email, print/PDF, PWA manifests, and
+  standalone Vue SPAs (`/crm`, `/helpdesk`, `/hrms`, `/wiki-app`, `/drive`, `/g`,
+  `/insights`, `/builder`, `/mail`, `/meet`, `/lms`).
+- **Safe text & email content integrity:** Masks emails, URLs, and asset/file
+  paths before branding replacement; protects attachments, signed/encrypted MIME
+  subtrees, and customer-authored `Communication` bodies/subjects byte-for-byte;
+  anchors boilerplate rewriting strictly to standalone lines while stripping
+  generated `Sent via` / `Powered by` footers.
+- **Dark mode, icons & mobile layout:** Scopes light polarity tokens to
+  `:root:not([data-theme="dark"])`, enforces 5-tier square icon priority with
+  exact `favicon_16` (`16×16`) / `favicon_32` (`32×32`) derivatives, strips
+  upstream Apple splash links, and fixes mobile Desk icon grid overflow.
+- **Self-hosted & Pilot compatibility:** Adds safe self-hosted `cloud_settings`
+  guard, reversible `Navbar Settings.app_logo` and `System Settings.otp_issuer_name`
+  management, optional `hide_flow_utility` toggle, non-falsifying setup-wizard
+  handling, and documented Frappe Pilot optional-app Nginx regeneration guidance.
+- **Full automated coverage:** Ruff lint, JSON & ES module syntax checks,
+  `101/101` standalone Python tests (forward, reversed, and discovery),
+  `esbuild` JS override regressions, and dual-branch Bench integration CI for
+  both Frappe `version-15` and `version-16`.
+
 ## [0.2.0-rc.7] - 2026-12-29 (Prerelease)
 
 Seventh release candidate for multi-tenant Frappe v15 & v16 white-label branding.
@@ -257,7 +289,8 @@ First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
 Initial public release from upstream [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label).
 (Note: this fork tracks its Python package version via PEP 440 starting at `0.2.0rc1` / tag `v0.2.0-rc.1`.)
 
-[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.7...HEAD
+[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0
 [0.2.0-rc.7]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.7
 [0.2.0-rc.6]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.6
 [0.2.0-rc.5]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.5
