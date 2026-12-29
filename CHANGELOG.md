@@ -8,6 +8,21 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-30
+
+Patch release fixing the LMS "Getting started" onboarding panel heading leak
+while keeping instructor-authored courses, lessons, quizzes, and certificates
+strictly untouched.
+
+### Fixed
+
+- **LMS onboarding panel heading (`public/js/modules/spa_overrides.js`):**
+  Added scoped `applySpaOnboardingLabels()` matching only exact leaf
+  `"Welcome to Frappe Learning"` headings outside protected LMS content
+  selectors (`.course-card`, `.course-description`, `.course-lesson-content`,
+  `.quiz-question`, `article`, `table`, etc.), rewriting them to
+  `"Welcome to <custom_title|Learning>"`.
+
 ## [0.3.4] - 2026-12-30
 
 Patch release fixing the remaining non-semantic SPA brand-switcher label leak

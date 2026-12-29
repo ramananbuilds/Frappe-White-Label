@@ -390,6 +390,31 @@ globalThis.document.querySelectorAll = (sel) => {
 };
 applySpaSidebarLabel(v033Cfg, "insights", v033Cfg.apps.insights);
 assert.equal(mockBtnLabel.textContent, "Intelligence", "Insights UserDropdown.vue non-semantic button label must rewrite to 'Intelligence'");
+
+// 15. Regression (v0.3.5 / DEF-008): LMS "Getting started" onboarding heading
+//     ("Welcome to Frappe Learning") must rewrite to "Welcome to <custom_title|Learning>"
+//     without mutating instructor-authored course cards, descriptions, or lessons.
+const { applySpaOnboardingLabels } = await import("../public/js/modules/spa_overrides.js");
+const mockOnboardHeading = { textContent: "Welcome to Frappe Learning", children: [], closest: () => null };
+const mockProtectedCourseHeading = { textContent: "Welcome to Frappe Learning", children: [], closest: (s) => (s.includes(".course-card") ? {} : null) };
+const mockCourseGuideTitle = { textContent: "A guide to Frappe Learning", children: [], closest: () => null };
+globalThis.document.querySelectorAll = (sel) => {
+	if (sel === "div, h1, h2, h3, h4, p, span") {
+		return [mockOnboardHeading, mockProtectedCourseHeading, mockCourseGuideTitle];
+	}
+	return [];
+};
+const v035Cfg = {
+	product_name: "Acme",
+	apps: { lms: { is_active: true, custom_title: "Academy" } },
+};
+applySpaOnboardingLabels(v035Cfg, "lms", v035Cfg.apps.lms);
+assert.equal(mockOnboardHeading.textContent, "Welcome to Academy", "LMS onboarding heading must use configured custom_title");
+assert.equal(mockProtectedCourseHeading.textContent, "Welcome to Frappe Learning", "Protected .course-card content must NEVER be rewritten");
+assert.equal(mockCourseGuideTitle.textContent, "A guide to Frappe Learning", "Course titles containing 'Frappe Learning' must remain untouched");
+mockOnboardHeading.textContent = "Welcome to Frappe Learning";
+applySpaOnboardingLabels({ product_name: "Acme", apps: { lms: { is_active: false } } }, "lms", { is_active: false });
+assert.equal(mockOnboardHeading.textContent, "Welcome to Learning", "LMS onboarding heading must fall back to adapter display_label 'Learning'");
 globalThis.document = prevDoc3;
 
 console.log("test_js_overrides.mjs: ALL PASSED");

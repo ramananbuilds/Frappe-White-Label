@@ -386,6 +386,31 @@ export function applySpaSidebarLabel(config, appName, appCfg) {
 	});
 }
 
+export function applySpaOnboardingLabels(config, appName, appCfg) {
+	if (typeof document === "undefined" || !config || !appName) return;
+	// Currently scoped specifically to exact upstream onboarding headings
+	// inside SPAs that intentionally skip global text replacement (e.g. LMS
+	// protects instructor-authored courses, lessons, quizzes, and certificates).
+	if (appName !== "lms") return;
+	const adapterMeta = getJsAdapter(appName);
+	const extraProt = (adapterMeta && adapterMeta.protected_selectors) || [];
+	const appLabel =
+		(appCfg && appCfg.is_active && (appCfg.custom_title || "").trim()) ||
+		(adapterMeta && adapterMeta.display_label) ||
+		"Learning";
+	const roots = document.querySelectorAll ? document.querySelectorAll("div, h1, h2, h3, h4, p, span") : [];
+	roots.forEach((el) => {
+		if (!el || (el.children && el.children.length > 0)) return;
+		if (isProtectedElement(el, extraProt)) return;
+		if (el.closest && el.closest("table, article, .course-card, .course-description, .course-lesson-content, .quiz-question, [role='grid'], [data-testid='query-result']")) return;
+		const raw = (el.textContent || "").trim();
+		if (!raw || raw.length > 60) return;
+		if (/^Welcome to Frappe Learning$/i.test(raw)) {
+			el.textContent = `Welcome to ${appLabel}`;
+		}
+	});
+}
+
 export function applySpaTitle(config, appName, appCfg) {
 	if (typeof document === "undefined" || !config || !appCfg) return;
 	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
@@ -466,6 +491,7 @@ export function installSpaOverrides(config, spaPrefix) {
 
 	applySpaBrandLogos(config, appName, appCfg);
 	applySpaSidebarLabel(config, appName, appCfg);
+	applySpaOnboardingLabels(config, appName, appCfg);
 	scrubSetupWizards(document.body, config, appName);
 	scrubDashboardPromotions(document.body, config, appName);
 	scrubSpaMenus(document.body, config, appCfg);
@@ -495,6 +521,7 @@ export function installSpaOverrides(config, spaPrefix) {
 				applySpaTitle(ctx.config, ctx.appName, ctx.appCfg);
 				applySpaBrandLogos(ctx.config, ctx.appName, ctx.appCfg);
 				applySpaSidebarLabel(ctx.config, ctx.appName, ctx.appCfg);
+				applySpaOnboardingLabels(ctx.config, ctx.appName, ctx.appCfg);
 				scrubSetupWizards(document.body, ctx.config, ctx.appName);
 				scrubDashboardPromotions(document.body, ctx.config, ctx.appName);
 				nodes.forEach((n) => scrubSpaMenus(n, ctx.config, ctx.appCfg));
