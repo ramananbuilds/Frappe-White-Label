@@ -60,6 +60,7 @@ jobs:
           python -m unittest white_label.tests.test_white_label_rc2 -v
           python -m unittest white_label.tests.test_white_label_stage2e -v
           python -m unittest white_label.tests.test_white_label_rc5 -v
+          python -m unittest white_label.tests.test_white_label_rc6 -v
 
       - name: Standalone Python tests (explicit + reversed order + automatic discovery)
         run: |
@@ -159,3 +160,4 @@ jobs:
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc2
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_stage2e
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc5
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc6

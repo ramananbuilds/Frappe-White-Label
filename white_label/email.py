@@ -77,13 +77,20 @@ def strip_standard_email_footer(message: str | None) -> str:
 		"",
 		out,
 	)
+	# Remove standalone generated promotional blocks ("<p>Sent via Frappe</p>",
+	# "<small>Powered by ERPNext</small>", etc.) BEFORE generic text replacement runs,
+	# while preserving mid-sentence customer-authored prose.
 	out = re.sub(
-		r"(?im)^[ \t]*sent[ \t]+via[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*\r?\n?",
+		r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:sent\s+via|powered\s+by)\s+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)\s*[.!]?\s*</(?:div|p|span|small|footer|td)>\s*",
+		"",
+		out,
+		flags=re.IGNORECASE,
+	)
+	out = re.sub(
+		r"(?im)^[ \t]*(?:sent[ \t]+via|powered[ \t]+by)[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*[.!]?[ \t]*\r?\n?",
 		"",
 		out,
 	)
-	out = re.sub(r"(?im)[ \t]*\(\s*https?://[^\s)]*source=via_email_footer[^\s)]*\s*\)", "", out)
-	out = re.sub(r"(?im)https?://[^\s<>\"']*source=via_email_footer[^\s<>\"']*", "", out)
 	out = re.sub(r"(?im)^[ \t]*sent[ \t]+via[ \t]*\r?\n?", "", out)
 	# Remove empty / dangling lone "(" lines produced strictly after stripping a promotional footer.
 	out = re.sub(r"(?m)^[ \t]*\(\s*\)[ \t]*\r?\n?", "", out)

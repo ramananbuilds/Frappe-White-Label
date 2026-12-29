@@ -46,10 +46,22 @@ function compile(rules) {
 	return compiled;
 }
 
-function applyToString(s, rules) {
-	if (!s) return s;
-	let out = s;
+const PROTECTED_SPAN_RE = /(?:https?:\/\/|mailto:|ftp:\/\/)[^\s<>"')]+|\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b|(?<!\w)\/(?:assets|files|private)\/[^\s<>"')]+/gi;
+
+export function applyToString(s, rules) {
+	if (!s || !rules || !rules.length) return s;
+	const saved = [];
+	let out = s.replace(PROTECTED_SPAN_RE, (m) => {
+		const idx = saved.length;
+		saved.push(m);
+		return `\u0000WL_PROTECT_${idx}\u0000`;
+	});
 	for (const { re, replace } of rules) out = out.replace(re, replace);
+	if (saved.length) {
+		saved.forEach((orig, idx) => {
+			out = out.replace(`\u0000WL_PROTECT_${idx}\u0000`, orig);
+		});
+	}
 	return out;
 }
 

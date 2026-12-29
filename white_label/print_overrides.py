@@ -52,10 +52,39 @@ def _print_logo_url() -> str | None:
 		return None
 
 
+_POWERED_BY_HTML_BLOCK_RE = re.compile(
+	r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:powered\s+by|built\s+(?:with|on))\s+"
+	r"(?:<a\b[^>]*>)?\s*(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)\s*(?:</a>)?\s*[.!]?\s*"
+	r"</(?:div|p|span|small|footer|td)>\s*",
+	re.IGNORECASE,
+)
+
+
+def strip_powered_by_footer(markup: str | None) -> str:
+	"""Remove standalone generated 'Powered by Frappe/ERPNext' print footers before branding replacement."""
+	if not markup:
+		return markup or ""
+	low = markup.lower()
+	if "powered by" not in low and "built with" not in low and "built on" not in low:
+		return markup
+	return _POWERED_BY_HTML_BLOCK_RE.sub("", markup)
+
+
+def _hide_powered_by() -> bool:
+	try:
+		s = frappe.get_cached_doc("White Label Settings")
+		return bool(s.enabled and getattr(s, "hide_powered_by", 1))
+	except Exception:
+		return True
+
+
 def _apply_print_branding(html: str) -> str:
 	if not html:
 		return html
-	out = apply_replacements_html(html)
+	out = html
+	if _hide_powered_by():
+		out = strip_powered_by_footer(out)
+	out = apply_replacements_html(out)
 	if print_logo := _print_logo_url():
 		out = _UPSTREAM_PRINT_LOGO_RE.sub(rf"\g<1>{print_logo}\g<2>", out)
 	return out

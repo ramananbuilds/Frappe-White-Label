@@ -391,6 +391,7 @@ class WhiteLabelSettings(Document):
 				"hide_release_notes": bool(self.hide_release_notes),
 				"allow_telemetry_prompts": bool(getattr(self, "allow_telemetry_prompts", 0)),
 				"hide_promotional_integrations": bool(getattr(self, "hide_promotional_integrations", 1)),
+				"hide_flow_utility": bool(getattr(self, "hide_flow_utility", 0)),
 			},
 			"server_branding": {
 				"email_branding_enabled": bool(getattr(self, "email_branding_enabled", 1)),

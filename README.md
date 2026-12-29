@@ -8,7 +8,7 @@ Builder, Mail, Meet, LMS).
 Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
 Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-> **Current prerelease:** `v0.2.0-rc.3` (PEP 440 Python package version: `0.2.0rc3`).
+> **Current prerelease:** `v0.2.0-rc.6` (PEP 440 Python package version: `0.2.0rc6`).
 > Verified on CI for both **Frappe `version-15`** and **Frappe `version-16`**.
 > Treat as a **release candidate** until your staging environment passes the
 > [staging checklist](#known-limitations--staging-checklist).

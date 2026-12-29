@@ -8,6 +8,42 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.6] - 2026-12-29 (Prerelease)
+
+Sixth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release.**
+
+### Fixed
+
+- **Safe text replacement (`white_label/utils/text_replacer.py`, `white_label/public/js/modules/text_replacer.js`):**
+  Masks email addresses (`admin@frappe.invalid`), URLs (`https://example.com/frappe`),
+  and `/assets/`, `/files/`, `/private/` paths before applying branding rules; HTML
+  rewriter now also skips `<input>`, `<textarea>`, `<select>`, `<option>`,
+  `contenteditable`, `data-wl-skip`, and `data-wl-legal` blocks.
+- **Complete promotional footer removal (`white_label/email.py`, `white_label/print_overrides.py`):**
+  Strips standalone generated `Sent via Frappe/ERPNext` and `Powered by Frappe/ERPNext`
+  clauses *before* generic text replacement so they disappear cleanly instead of turning
+  into `"Sent via <Brand>"` / `"Powered by <Brand>"`, while preserving customer prose
+  and byte-for-byte attachments.
+- **Upstream Apple splash removal (`white_label/middleware.py`):**
+  Strips upstream `apple-touch-startup-image` `<link>` tags pointing at
+  `/assets/(helpdesk|crm|hrms|wiki|frappe)/**/manifest/apple-splash-*` while keeping
+  custom user-supplied startup links and respecting `disabled_spa_apps`.
+- **Responsive mobile Desktop icon grid (`white_label/public/css/white_label.bundle.css`):**
+  Eliminates horizontal overflow on `320px`-`570px` mobile screens where Frappe v16's
+  fixed `117px` 3-column grid exceeded `354px` (`390px` viewport).
+
+### Added
+
+- **Optional `hide_flow_utility` toggle (`White Label Settings`, default `0`):**
+  Allows operators to hide Frappe v16's Flow (`Ctrl+I`) utility button in Desk and CRM
+  sidebars when Flow is not enabled for customers.
+
+### Tests
+
+- Added `white_label/tests/test_white_label_rc6.py` and JS masking assertions in
+  `white_label/tests/test_js_overrides.mjs`.
+
 ## [0.2.0-rc.5] - 2026-12-29 (Prerelease)
 
 Fifth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
