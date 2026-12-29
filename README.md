@@ -90,11 +90,40 @@ Then run `bench build --app white_label` during the image build and
 
 ### 3. Frappe Pilot
 
-Install the app into your Pilot-managed bench from Git using tag
-`v0.2.0-rc.3` (repository `https://github.com/ramananbuilds/Frappe-White-Label`),
-then install `white_label` on each tenant site individually. Prefer PNG or WebP
-for uploaded logos and favicons because Pilot's production Nginx configuration
+Install the app into your Pilot-managed bench from Git using the target tag
+(repository `https://github.com/ramananbuilds/Frappe-White-Label`), then
+install `white_label` on each tenant site individually. Prefer PNG or WebP for
+uploaded logos and favicons because Pilot's production Nginx configuration
 serves `/files/*.svg` with `Content-Disposition: attachment`.
+
+#### Optional Apps & Nginx Asset-Route Regeneration on Frappe Pilot
+
+Native Frappe Pilot generates explicit per-app `location ^~ /assets/<app>/`
+blocks inside `<bench>/config/nginx/include.conf`. If you install or remove an
+optional application via CLI (for example `frappe/wiki` `v3.7.0`, whose SPA
+loads `/assets/wiki/frontend/assets/index-*.js` and CSS), **you must regenerate
+Pilot's Nginx configuration afterward** — otherwise `/wiki-app/` returns HTTP
+`200` with a blank white screen because its JS/CSS bundles return HTTP `404`:
+
+```bash
+# After CLI install-app / uninstall-app + frappe build --app <app>
+sudo -u frappe -H env HOME=/home/frappe PYTHONPATH=/home/frappe/pilot \
+  /home/frappe/pilot/.admin-venv/bin/python -m pilot.tasks.setup_nginx <bench_root>
+sudo -u frappe -H env XDG_RUNTIME_DIR=/run/user/$(id -u frappe) \
+  systemctl --user restart <bench>-web.service
+
+# Verify asset route after install (expect HTTP 200) or removal (expect 0 matches)
+grep -n '/assets/<app>/' <bench_root>/config/nginx/include.conf
+curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' https://<site>/assets/<app>/<asset_path>
+```
+
+Also refresh editable Python package metadata after switching `white_label`
+versions so Pilot's **Apps** tab reflects the new version:
+
+```bash
+sudo -u frappe -H env HOME=/home/frappe UV_CONFIG_FILE=/dev/null \
+  uv pip install --python <bench_root>/env/bin/python --no-deps -e <bench_root>/apps/white_label
+```
 
 ### 4. Upgrading Existing Sites
 

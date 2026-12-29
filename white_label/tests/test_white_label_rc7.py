@@ -152,6 +152,67 @@ class TestRC7CustomerEmailPreservation(unittest.TestCase):
 				wl_email._rewrite_generated_email_subject("Q4 rollout of ERPNext and Frappe CRM"),
 				"Q4 rollout of ERPNext and Frappe CRM",
 			)
+			self.assertEqual(
+				wl_email._rewrite_generated_email_subject(
+					"Our training includes \u201cWelcome to ERPNext\u201d and \u201cReset your Frappe password\u201d."
+				),
+				"Our training includes \u201cWelcome to ERPNext\u201d and \u201cReset your Frappe password\u201d.",
+			)
+
+	def test_reviewer_boilerplate_phrases_inside_customer_prose_preserved(self):
+		s = _make_settings()
+		sentence = "Our training includes \u201cWelcome to ERPNext\u201d and \u201cReset your Frappe password\u201d."
+		quoted_line = "\u201cWelcome to ERPNext\u201d"
+		html_in = (
+			f"<html><body><p>{sentence}</p>"
+			f"<p>{quoted_line}</p>"
+			"<p>Welcome to ERPNext</p>"
+			"<p>Sent via Frappe</p></body></html>"
+		)
+		plain_in = f"{sentence}\n{quoted_line}\nWelcome to ERPNext\nSent via Frappe\n"
+		msg_html = MIMEText(html_in, "html", "utf-8")
+		msg_plain = MIMEText(plain_in, "plain", "utf-8")
+		with mock.patch.object(frappe, "get_cached_doc", return_value=s):
+			out_html = wl_email._transform_mime_message(
+				msg_html.as_string(),
+				strip_footer=True,
+				replace_enabled=True,
+			)
+			out_plain = wl_email._transform_mime_message(
+				msg_plain.as_string(),
+				strip_footer=True,
+				replace_enabled=True,
+			)
+		dec_html = email.message_from_string(out_html).get_payload(decode=True).decode("utf-8")
+		dec_plain = email.message_from_string(out_plain).get_payload(decode=True).decode("utf-8")
+		self.assertIn(sentence, dec_html)
+		self.assertIn(quoted_line, dec_html)
+		self.assertIn("<p>Welcome to AcmeCloud</p>", dec_html)
+		self.assertNotIn("Sent via", dec_html)
+		self.assertIn(sentence, dec_plain)
+		self.assertIn(quoted_line, dec_plain)
+		self.assertIn("\nWelcome to AcmeCloud\n", dec_plain)
+		self.assertNotIn("Sent via", dec_plain)
+
+	def test_communication_email_queue_preserves_even_standalone_boilerplate(self):
+		s = _make_settings()
+		doc = SimpleNamespace(
+			reference_doctype="Communication",
+			communication="COMM-0001",
+			sender="ERPNext <noreply@example.com>",
+			subject="Welcome to ERPNext",
+			message=(
+				"Content-Type: text/html; charset=utf-8\n\n"
+				"<html><body><p>Welcome to ERPNext</p><p>Sent via Frappe</p></body></html>"
+			),
+		)
+		with mock.patch.object(frappe, "get_cached_doc", return_value=s):
+			wl_email.apply_to_email_queue(doc)
+		self.assertEqual(doc.subject, "Welcome to ERPNext")
+		self.assertEqual(doc.sender, "AcmeCloud <noreply@example.com>")
+		dec_msg = email.message_from_string(doc.message).get_payload(decode=True).decode("utf-8")
+		self.assertIn("<p>Welcome to ERPNext</p>", dec_msg)
+		self.assertNotIn("Sent via", dec_msg)
 
 
 class TestRC7DarkModeScoping(unittest.TestCase):

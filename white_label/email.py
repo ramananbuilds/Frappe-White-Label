@@ -11,7 +11,7 @@ import re
 
 import frappe
 
-from white_label.utils.text_replacer import _apply_rules_safely, _compiled_rules, apply_replacements, apply_replacements_html
+from white_label.utils.text_replacer import _apply_rules_safely, _compiled_rules, apply_replacements
 
 # Generated email chrome classes whose text nodes belong to application templates
 # rather than customer-authored prose.
@@ -36,26 +36,52 @@ _PROTECTED_EMAIL_CLASSES = frozenset({
 _PROTECTED_EMAIL_TAGS = frozenset({
 	"script", "style", "noscript", "textarea", "input", "select", "option", "code", "pre", "blockquote",
 })
-# Exact system-generated greeting / boilerplate phrases safe to rebrand even
-# when emitted inside a plain <p>/<div>/text email template without a chrome class.
-_SYSTEM_BOILERPLATE_RE = re.compile(
-	r"\b(?:"
+# Exact standalone system-generated greeting / boilerplate lines.
+# Anchored to the ENTIRE trimmed text node / line so mid-sentence customer prose
+# or quoted mentions (e.g. `Our training includes “Welcome to ERPNext” and
+# “Reset your Frappe password”.`) are NEVER modified.
+_STANDALONE_BOILERPLATE_RE = re.compile(
+	r"^\s*(?:"
 	r"Welcome\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
 	r"Log\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
 	r"Sign\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
-	r"Your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+account|"
+	r"Your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+account(?:\s+is\s+ready)?|"
 	r"Reset\s+your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+password|"
 	r"(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+(?:Notification|System\s+Notification|Account)"
-	r")\b",
+	r")\s*[.!:]?\s*$",
 	re.IGNORECASE,
 )
 
 
 def _rewrite_boilerplate_only(text: str, rules: list[tuple[re.Pattern[str], str]]) -> str:
-	"""Rewrite vendor names ONLY inside exact system-generated boilerplate phrases."""
+	"""Rewrite vendor names ONLY when the entire trimmed line/node is standalone system boilerplate.
+
+	Leaves mid-sentence prose, quoted phrases (straight or curly quotes), and customer notes untouched.
+	"""
 	if not text or not rules:
 		return text
-	return _SYSTEM_BOILERPLATE_RE.sub(lambda m: _apply_rules_safely(m.group(0), rules), text)
+	# Preserve line endings when checking plain-text blocks line by line.
+	lines = text.splitlines(keepends=True)
+	changed = False
+	out: list[str] = []
+	for line in lines:
+		stripped = line.strip()
+		if stripped and stripped[0] not in ('"', "'", "\u201c", "\u2018") and _STANDALONE_BOILERPLATE_RE.match(stripped):
+			rewritten = _apply_rules_safely(line, rules)
+			if rewritten != line:
+				changed = True
+			out.append(rewritten)
+		else:
+			out.append(line)
+	return "".join(out) if changed else text
+
+
+def _is_customer_authored_email_queue(doc) -> bool:
+	"""Return True when an Email Queue row originates from a user/customer Communication."""
+	if getattr(doc, "communication", None):
+		return True
+	ref_dt = (getattr(doc, "reference_doctype", None) or "").strip()
+	return ref_dt == "Communication"
 
 
 def _rewrite_generated_email_html(markup: str) -> str:
@@ -190,18 +216,27 @@ def _rewrite_generated_email_plain(text: str) -> str:
 
 
 def _rewrite_generated_email_subject(subject: str) -> str:
-	"""Rewrite branding in generated system subjects without altering customer prose."""
+	"""Rewrite branding ONLY in trusted system-generated subjects without altering customer prose."""
 	if not subject:
 		return subject
 	rules = _compiled_rules()
 	if not rules:
 		return subject
-	# Match exact boilerplate phrases or a leading standalone vendor prefix ("ERPNext: ...").
-	out = _rewrite_boilerplate_only(subject, rules)
-	m = re.match(r"^(\s*(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s*[:|\-–—]\s*)(.*)$", out, re.IGNORECASE)
+	stripped = subject.strip()
+	if not stripped or stripped[0] in ('"', "'", "\u201c", "\u2018"):
+		return subject
+	# Standalone generated subject matching exact system notification pattern.
+	if _STANDALONE_BOILERPLATE_RE.match(stripped):
+		return _apply_rules_safely(subject, rules)
+	# Exact leading vendor prefix ("ERPNext: Daily Digest" or "ERPNext Notification - ...").
+	m = re.match(
+		r"^(\s*(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)(?:\s+(?:Notification|System\s+Notification|Account))?\s*[:|\-–—]\s*)(.*)$",
+		subject,
+		re.IGNORECASE,
+	)
 	if m:
-		out = _apply_rules_safely(m.group(1), rules) + m.group(2)
-	return out
+		return _apply_rules_safely(m.group(1), rules) + m.group(2)
+	return subject
 
 # ERPNext injects `<div class="default-mail-footer">...source=via_email_footer...</div>`
 # via hooks even when System Settings.disable_standard_email_footer = 1.
@@ -465,6 +500,7 @@ def apply_to_email_queue(doc, method=None) -> None:
 	strip_footer = _strip_footer_enabled()
 	replace_enabled = _enabled()
 	email_logo = _email_logo_url()
+	is_customer_authored = _is_customer_authored_email_queue(doc)
 	if not strip_footer and not replace_enabled and not email_logo:
 		return
 	try:
@@ -472,14 +508,14 @@ def apply_to_email_queue(doc, method=None) -> None:
 			doc.message = _transform_mime_message(
 				doc.message,
 				strip_footer=strip_footer,
-				replace_enabled=replace_enabled,
+				replace_enabled=(replace_enabled and not is_customer_authored),
 				email_logo=email_logo,
 			)
 		if replace_enabled:
 			if doc.sender:
 				# Sender contains "Display Name <addr>". Only rewrite the display.
 				doc.sender = _rewrite_sender(doc.sender)
-			if hasattr(doc, "subject") and doc.subject:
+			if not is_customer_authored and hasattr(doc, "subject") and doc.subject:
 				doc.subject = _rewrite_generated_email_subject(doc.subject)
 	except Exception:
 		try:
