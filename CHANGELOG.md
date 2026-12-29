@@ -8,6 +8,27 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-29
+
+Patch release closing internal-page logo leaks inside Frappe Insights v3 and
+HRMS, and rewriting trailing SPA page title suffixes on Vue router navigation.
+
+### Fixed
+
+- **Insights v3 internal page logo leak (`adapters/insights.js`, `spa_overrides.js`):**
+  Matched the exact Vite-inlined `insights-logo-new.svg` (`118×118`) and
+  `insights-logo-new-full.svg` (`171×38`) brand mark fingerprint (`#1C2925` / `#FFDE32`)
+  regardless of parent container tag, fixing `WorkbookNavbar.vue` (`<router-link>` inside
+  `<div>`), `GeneralSettings.vue`, `UpgradeStepView.vue`, and `LoginBox.vue` without
+  matching unrelated UI icons or inline chart SVGs.
+- **Insights login footer & trailing SPA title suffixes (`spa_overrides.js`):**
+  Hidden `LoginBox.vue`'s bottom `<FrappeLogo viewBox="0 0 102 30">` when
+  `hide_powered_by` is enabled, and replaced trailing upstream app suffixes such as
+  `"Workbooks | Insights"` with the configured `custom_title` on load and route transitions.
+- **HRMS inline SVG logo viewBoxes (`adapters/hrms.js`, `spa_overrides.js`):**
+  Registered `FrappeHRLogo.vue` (`0 0 117 117`) and `FrappeHRLogoType.vue` (`0 0 116 30`)
+  scoped to header/sidebar/login/setup containers.
+
 ## [0.3.1] - 2026-12-29
 
 Patch release improving master horizontal navbar logo sharpness, sizing, and

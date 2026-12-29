@@ -304,4 +304,24 @@ assert.equal(isProtectedElement(mockElWithClosest([".cm-editor"])), true, "Globa
 assert.equal(isProtectedElement(mockElWithClosest([".custom-protected-zone"]), [".custom-protected-zone"]), true, "Extra adapter protected selector must match");
 assert.equal(isProtectedElement(mockElWithClosest(["nav"])), false, "Navigation chrome must remain brandable");
 
+// 12. Regression (v0.3.2): Insights WorkbookNavbar.vue / GeneralSettings.vue /
+//     UpgradeStepView.vue / LoginBox.vue inline data URI logo MUST match regardless
+//     of parent tag (<router-link> inside <div>, no aside/nav/header/sidebar),
+//     while unrelated data URI SVG UI icons MUST NOT be replaced.
+const { isInsightsBrandLogoSrc } = await import("../public/js/adapters/insights.js");
+const insightsDataUri =
+	"data:image/svg+xml,%3csvg%20width='118'%20height='118'%20viewBox='0%200%20118%20118'%20fill='none'%20xmlns='http://www.w3.org/2000/svg'%3e%3cpath%20fill='%231C2925'/%3e%3cpath%20fill='%23FFDE32'/%3e%3c/svg%3e";
+const insightsFullDataUri =
+	"data:image/svg+xml,%3csvg%20width='171'%20height='38'%20viewBox='0%200%20171%2038'%20fill='none'%3e%3cpath%20fill='%231C2925'/%3e%3cpath%20fill='%23FFDE32'/%3e%3c/svg%3e";
+const unrelatedUiIcon =
+	"data:image/svg+xml,%3csvg%20width='24'%20height='24'%20viewBox='0%200%2024%2024'%20fill='none'%3e%3cpath%20fill='%23333333'/%3e%3c/svg%3e";
+const unrelated118Chart =
+	"data:image/svg+xml,%3csvg%20width='118'%20height='118'%20viewBox='0%200%20118%20118'%20fill='none'%3e%3cpath%20fill='%232563EB'/%3e%3c/svg%3e";
+assert.equal(isInsightsBrandLogoSrc(insightsDataUri), true, "Insights 118x118 brand mark data URI must match");
+assert.equal(isInsightsBrandLogoSrc(insightsFullDataUri), true, "Insights 171x38 full wordmark data URI must match");
+assert.equal(getJsAdapter("insights").logo_match(insightsDataUri, { closest: () => null }), true, "WorkbookNavbar <div><a><img> must match even outside aside/nav/header");
+assert.equal(isInsightsBrandLogoSrc(unrelatedUiIcon), false, "Unrelated 24x24 UI icon must NOT match");
+assert.equal(isInsightsBrandLogoSrc(unrelated118Chart), false, "Unrelated 118x118 non-Insights SVG must NOT match");
+assert.deepEqual(getJsAdapter("hrms").inline_svg_viewboxes, ["0 0 117 117", "0 0 116 30"], "HRMS FrappeHRLogo & FrappeHRLogoType viewBoxes must be registered");
+
 console.log("test_js_overrides.mjs: ALL PASSED");

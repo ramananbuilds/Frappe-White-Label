@@ -76,15 +76,16 @@ function findMatchingApp(config, spaPrefix) {
 function isBrandLogoContainer(svg, extraProtected) {
 	if (!svg || !svg.closest) return false;
 	if (isProtectedElement(svg, extraProtected) || svg.closest("article")) return false;
-	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup']");
+	const vb = svg.getAttribute("viewBox") || "";
+	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup'], [class*='login'], [class*='Login']");
 	if (inChrome) return true;
 	const onSetupPage = typeof window !== "undefined" && window.location && window.location.pathname.includes("/setup");
-	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox"))) {
+	if (onSetupPage && /^(0 0 (300 300|118 118|117 117|116 30|80 79))$/.test(vb)) {
 		return true;
 	}
-	if (svg.getAttribute("viewBox") === "0 0 80 79") return true;
+	if (vb === "0 0 80 79") return true;
 	const trigger = svg.closest("button, a");
-	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox")));
+	return Boolean(trigger && /^(0 0 (300 300|118 118|117 117|116 30|80 79))$/.test(vb));
 }
 
 function scrubSetupWizards(root, config, appName) {
@@ -245,6 +246,15 @@ function applySpaBrandLogos(config, appName, appCfg) {
 			img.style.objectFit = "contain";
 		}
 	});
+
+	// 4. Hide Insights login footer upstream <FrappeLogo viewBox="0 0 102 30"> when hide_powered_by is active.
+	if (appName === "insights" && (config.visibility || {}).hide_powered_by !== false) {
+		document.querySelectorAll("div.fixed.bottom-4 svg[viewBox='0 0 102 30']").forEach((svg) => {
+			if (isProtectedElement(svg, extraProt)) return;
+			svg.style.setProperty("display", "none", "important");
+			svg.setAttribute("aria-hidden", "true");
+		});
+	}
 }
 
 function scrubSpaMenus(root, config, appCfg) {
@@ -332,6 +342,40 @@ export function cleanupSpaOverrides() {
 	removeWlStyles("spa-");
 }
 
+function applySpaTitle(config, appName, appCfg) {
+	if (typeof document === "undefined" || !config || !appCfg) return;
+	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
+	const brand = ((config.product_name || config.brand_name) || "").trim();
+	const adapterMeta = getJsAdapter(appName);
+	const nativeLabel = (adapterMeta && adapterMeta.display_label) || appName;
+	const appLabel = customTitle || nativeLabel;
+	const fmt = (config.browser_title_format || "").trim();
+	const title = fmt && brand
+		? fmt.replace(/\{app\}/g, appLabel).replace(/\{brand\}/g, brand)
+		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
+	const cur = (document.title || "").trim();
+	if (!cur) return;
+	if (
+		title &&
+		(cur.includes("Frappe") ||
+			cur === appLabel ||
+			["Helpdesk", "CRM", "HR", "Wiki", "Insights", "Raven", "Learning", "Lending"].includes(cur))
+	) {
+		if (document.title !== title) document.title = title;
+		return;
+	}
+	// Replace trailing upstream app suffix (e.g. "Workbooks | Insights" -> "Workbooks | Intelligence")
+	// without modifying the customer page or workbook title prefix.
+	if (customTitle && nativeLabel && customTitle.toLowerCase() !== nativeLabel.toLowerCase()) {
+		const escaped = nativeLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const suffixRe = new RegExp(`(\\s*[|\\-·]\\s*)${escaped}$`, "i");
+		if (suffixRe.test(cur)) {
+			const next = cur.replace(suffixRe, `$1${customTitle}`);
+			if (next !== cur) document.title = next;
+		}
+	}
+}
+
 export function installSpaOverrides(config, spaPrefix) {
 	if (!config || !config.enabled) {
 		cleanupSpaOverrides();
@@ -354,22 +398,7 @@ export function installSpaOverrides(config, spaPrefix) {
 	hideBySelectors(spa.hide_extra || [], "extra");
 
 	// Apply brand title, favicon, logos, and menu filtering immediately.
-	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
-	const brand = ((config.product_name || config.brand_name) || "").trim();
-	const adapterMeta = getJsAdapter(appName);
-	const appLabel = customTitle || (adapterMeta && adapterMeta.display_label) || appName;
-	const fmt = (config.browser_title_format || "").trim();
-	const title = fmt && brand
-		? fmt.replace(/\{app\}/g, appLabel).replace(/\{brand\}/g, brand)
-		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
-	if (
-		title &&
-		(document.title.includes("Frappe") ||
-			document.title === appLabel ||
-			["Helpdesk", "CRM", "HR", "Wiki", "Insights", "Raven", "Learning", "Lending"].includes(document.title))
-	) {
-		document.title = title;
-	}
+	applySpaTitle(config, appName, appCfg);
 	const favicon =
 		(appCfg && appCfg.is_active && (appCfg.custom_favicon || appCfg.custom_square_icon || appCfg.custom_compact_symbol)) ||
 		(config.assets && (config.assets.favicon || config.assets.square_icon)) ||
@@ -408,6 +437,7 @@ export function installSpaOverrides(config, spaPrefix) {
 				queue.clear();
 				const ctx = currentSpaContext;
 				if (!ctx) return;
+				applySpaTitle(ctx.config, ctx.appName, ctx.appCfg);
 				applySpaBrandLogos(ctx.config, ctx.appName, ctx.appCfg);
 				scrubSetupWizards(document.body, ctx.config, ctx.appName);
 				scrubDashboardPromotions(document.body, ctx.config, ctx.appName);
