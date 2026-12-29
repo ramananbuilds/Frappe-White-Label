@@ -368,6 +368,22 @@ export function applySpaSidebarLabel(config, appName, appCfg) {
 			}
 		});
 	});
+	// Also handle non-semantic SPA brand-switcher buttons (e.g. Insights v3 UserDropdown.vue:
+	// <button> containing the brand <img alt="logo"> + standalone "Insights" <div> label
+	// with no <aside> or .sidebar ancestor).
+	document.querySelectorAll("button img[alt='logo'], button img[data-wl-managed], button .wl-brand-replacement-img").forEach((img) => {
+		const btn = img.closest && img.closest("button");
+		if (!btn || isProtectedElement(btn, extraProt)) return;
+		if (btn.closest("table, article, .course-card, [role='grid'], [data-testid='query-result']")) return;
+		btn.querySelectorAll("div, span").forEach((el) => {
+			if (el.children && el.children.length > 0) return;
+			const raw = (el.textContent || "").trim();
+			if (!raw || raw.length > 40) return;
+			if (candidates.includes(raw.toLowerCase())) {
+				el.textContent = customTitle;
+			}
+		});
+	});
 }
 
 export function applySpaTitle(config, appName, appCfg) {
