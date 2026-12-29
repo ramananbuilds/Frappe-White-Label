@@ -184,11 +184,20 @@ function isDarkModeActive() {
 function applySpaBrandLogos(config, appName, appCfg) {
 	const dark = isDarkModeActive();
 	const spaIcon = resolveSquareIcon(config, appName) || FALLBACK_LOGO;
-	const spaHorizontal = resolveAppLogo(config, appName, { dark }) || spaIcon;
+	const hasExplicitAppLogo = Boolean(appCfg && appCfg.is_active && (appCfg.custom_logo || appCfg.custom_dark_logo));
+	const spaHorizontal = hasExplicitAppLogo ? (resolveAppLogo(config, appName, { dark }) || spaIcon) : spaIcon;
 	const spaCompact = resolveCompactSymbol(config, appName, { dark }) || spaIcon;
 	const spaLogo = spaIcon;
 	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
 	const spa = (appCfg && appCfg.spa) || {};
+
+	// Automatically apply each application's primary icon as its SPA browser favicon.
+	const appFavicon = (appCfg && appCfg.is_active && (appCfg.custom_favicon || appCfg.custom_square_icon)) || spaIcon;
+	if (appFavicon && typeof document !== "undefined") {
+		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => {
+			if (l.getAttribute("href") !== appFavicon) l.setAttribute("href", appFavicon);
+		});
+	}
 
 	const adapter = getJsAdapter(appName);
 	const extraProt = (adapter && adapter.protected_selectors) || [];

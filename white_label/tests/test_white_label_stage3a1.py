@@ -620,6 +620,25 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 		any_icons = [i["src"] for i in payload["icons"] if i["sizes"] == "any"]
 		self.assertEqual(any_icons, ["/files/raven-fav.png"])
 
+		# Also verify 2-field default UX: when ONLY custom_square_icon is set (no custom_favicon/custom_pwa_icon),
+		# manifest derives 192/512 AND `sizes: any` from custom_square_icon — NOT global_favicon!
+		minimal_cfg = SimpleNamespace(
+			is_active=1,
+			custom_title="Connect",
+			custom_pwa_icon="",
+			custom_square_icon="/files/connect-app-icon.png",
+			custom_favicon="",
+			custom_compact_symbol="",
+			custom_logo="",
+		)
+		with (
+			patch.object(frappe, "get_cached_doc", side_effect=lambda dt, name=None: wls if dt == "White Label Settings" else minimal_cfg),
+			patch.object(wl_manifest, "get_optimized_asset_url", side_effect=lambda url, **kw: url),
+		):
+			min_payload = wl_manifest._build_manifest_payload(app_name="raven")
+		self.assertEqual(min_payload["name"], "Connect")
+		self.assertTrue(all(i["src"] == "/files/connect-app-icon.png" for i in min_payload["icons"]))
+
 
 if __name__ == "__main__":
 	unittest.main()

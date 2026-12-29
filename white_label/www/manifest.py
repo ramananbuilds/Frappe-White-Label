@@ -122,7 +122,7 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 					pass
 			brand = app_custom_title or (f"{base_brand} {app_meta['label']}" if app_meta else base_brand)
 			logo = safe_public_asset_url(s.global_logo, fallback=DEFAULT_FALLBACK_LOGO) or DEFAULT_FALLBACK_LOGO
-			favicon = app_favicon_override or safe_public_asset_url(s.global_favicon, fallback=logo) or logo
+			favicon = app_favicon_override or app_icon_override or safe_public_asset_url(s.global_favicon, fallback=logo) or logo
 			icon_src = (
 				app_icon_override
 				or safe_public_asset_url(getattr(s, "pwa_icon", None))

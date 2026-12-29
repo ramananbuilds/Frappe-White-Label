@@ -505,6 +505,16 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 			if cfg.get(field):
 				cfg[f"original_{field}"] = cfg[field]
 				cfg[field] = get_optimized_asset_url(cfg[field], kind=kind, square_pad=sq)
+		# Automatically derive favicon & PWA sizes from an app's single primary square icon.
+		sq_src = cfg.get("original_custom_square_icon") or cfg.get("custom_square_icon")
+		if sq_src:
+			if not cfg.get("custom_favicon"):
+				cfg["custom_favicon"] = get_optimized_asset_url(sq_src, kind="favicon", square_pad=True)
+			if not cfg.get("custom_pwa_icon"):
+				cfg["custom_pwa_icon"] = get_optimized_asset_url(sq_src, kind="pwa_192", square_pad=True)
+			cfg["favicon_16"] = get_optimized_asset_url(sq_src, kind="favicon_16", square_pad=True)
+			cfg["favicon_32"] = get_optimized_asset_url(sq_src, kind="favicon_32", square_pad=True)
+			cfg["pwa_512"] = get_optimized_asset_url(sq_src, kind="pwa_512", square_pad=True)
 
 
 def _build_payload() -> dict:

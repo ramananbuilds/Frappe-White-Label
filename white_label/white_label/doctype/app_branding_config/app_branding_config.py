@@ -62,6 +62,11 @@ class AppBrandingConfig(Document):
 				get_optimized_asset_url(self.custom_dark_logo, kind="logo", generate=True, square_pad=False)
 			if getattr(self, "custom_square_icon", None):
 				get_optimized_asset_url(self.custom_square_icon, kind="icon", generate=True, square_pad=True)
+				get_optimized_asset_url(self.custom_square_icon, kind="favicon_16", generate=True, square_pad=True)
+				get_optimized_asset_url(self.custom_square_icon, kind="favicon_32", generate=True, square_pad=True)
+				get_optimized_asset_url(self.custom_square_icon, kind="favicon", generate=True, square_pad=True)
+				get_optimized_asset_url(self.custom_square_icon, kind="pwa_192", generate=True, square_pad=True)
+				get_optimized_asset_url(self.custom_square_icon, kind="pwa_512", generate=True, square_pad=True)
 			if getattr(self, "custom_compact_symbol", None):
 				get_optimized_asset_url(self.custom_compact_symbol, kind="icon", generate=True, square_pad=True)
 			if getattr(self, "custom_dark_compact_symbol", None):
