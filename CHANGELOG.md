@@ -8,6 +8,33 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-30
+
+Patch release resolving visual acceptance defects found during multi-role
+8-app internal-page testing (LMS card contrast, Insights sidebar brand label,
+Raven onboarding title, and dynamic custom app titles in SPA text replacement).
+
+### Fixed
+
+- **Scoped link colour tokens (`public/js/modules/theme.js`):**
+  Removed the unscoped `a { color: var(--wl-link, var(--wl-primary)); }` rule
+  that bled brand primary colour onto dark-background LMS course thumbnails
+  (`CourseCard.vue` `text-white` titles) and SPA sidebar navigation links.
+  Restricted styling to `.text-primary`, `.wl-link`, `a.btn-link`, and
+  `.form-control-static a.underline`.
+- **Insights / SPA sidebar brand label (`public/js/modules/spa_overrides.js`):**
+  Added scoped `applySpaSidebarLabel()` (skipped on chat/protected apps) to
+  rewrite exact standalone upstream brand labels in sidebar/header chrome
+  (such as `UserDropdown.vue` `"Insights"` → configured `custom_title`) without
+  touching body copy, tables, queries, charts, or protected selectors.
+- **Degenerate leading-separator SPA tab titles (`public/js/modules/spa_overrides.js`):**
+  Normalized empty-prefix titles such as `"| Raven"` or `"| Brand"` emitted
+  during onboarding/loading to the full formatted app title (`{app} · {brand}`).
+- **Dynamic SPA app titles (`public/js/white_label_spa.bundle.js`):**
+  Resolved configured `custom_title` from `config.apps[key]` for `"Frappe
+  Insights"`, `"Frappe Raven"`, `"Frappe Helpdesk"`, `"Frappe CRM"`, etc.
+  instead of hardcoding upstream names.
+
 ## [0.3.2] - 2026-12-29
 
 Patch release closing internal-page logo leaks inside Frappe Insights v3 and
