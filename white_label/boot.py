@@ -435,7 +435,15 @@ def update_website_context(context) -> None:
 		brand = payload.get("product_name") or payload.get("brand_name")
 		if brand:
 			context["brand_html"] = html.escape(brand)
-			context["app_name"] = brand
+			# Preserve Studio App identifier (`window.app_name`) used by Frappe Studio's
+			# runtime router to fetch published pages (e.g. Helpdesk v16 `/help` portal).
+			is_studio_app = bool(
+				context.get("app_pages") is not None
+				or context.get("app_home")
+				or context.get("doctype") == "Studio App"
+			)
+			if not is_studio_app:
+				context["app_name"] = brand
 
 		assets = payload.get("assets") or {}
 		logo = safe_public_asset_url(assets.get("logo"), fallback=DEFAULT_FALLBACK_LOGO)

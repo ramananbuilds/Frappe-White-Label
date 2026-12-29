@@ -51,6 +51,30 @@ img.app-logo,
 	text-align: center;
 }
 
+/* Fix Frappe v16 tablet Desktop grid left-edge clipping (6x127px = 842px inside 768px viewport)
+   without affecting desktop (>=961px) or mobile (<=570px) layouts. */
+@media screen and (min-width: 571px) and (max-width: 960px) {
+	body.desktop-page .desktop-container {
+		padding: 24px 16px !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+	body.desktop-page .desktop-container > .icons-container {
+		width: 100% !important;
+		max-width: 720px !important;
+		box-sizing: border-box;
+	}
+	body.desktop-page .desktop-container > .icons-container > .icons {
+		display: grid !important;
+		grid-template-columns: repeat(auto-fit, minmax(112px, 127px)) !important;
+		justify-content: center !important;
+		width: 100% !important;
+		max-width: 100% !important;
+		box-sizing: border-box;
+	}
+}
+
 /* Fix Frappe v16 mobile Desktop grid horizontal overflow (3x117px + gap > 354px on 390px
    and severely overflowing on 320px/360px) while keeping every app icon visible and tappable. */
 @media screen and (max-width: 570px) {
