@@ -90,5 +90,26 @@ frappe.ui.form.on("White Label Settings", {
 				},
 			});
 		}, __("Tools"));
+
+		frm.add_custom_button(__("Export Branding Profile"), () => {
+			frappe.call({
+				method: "white_label.api.profiles.export_branding_profile",
+				args: { profile_id: (frm.doc.brand_name || "site-brand").toLowerCase().replace(/[^a-z0-9-]+/g, "-") },
+				callback(r) {
+					const d = r.message || {};
+					if (!d.base64_zip) return;
+					const bin = atob(d.base64_zip);
+					const bytes = new Uint8Array(bin.length);
+					for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+					const blob = new Blob([bytes], { type: "application/zip" });
+					const url = URL.createObjectURL(blob);
+					const a = document.createElement("a");
+					a.href = url;
+					a.download = d.filename || "branding-profile.zip";
+					a.click();
+					URL.revokeObjectURL(url);
+				},
+			});
+		}, __("Tools"));
 	},
 });

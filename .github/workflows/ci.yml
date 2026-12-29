@@ -45,7 +45,7 @@ jobs:
       - name: JS syntax check (ES modules)
         run: |
           set -e
-          for f in white_label/public/js/*.bundle.js white_label/public/js/modules/*.js; do
+          for f in white_label/public/js/*.bundle.js white_label/public/js/modules/*.js white_label/public/js/adapters/*.js; do
             echo "checking $f"
             node --input-type=module --check < "$f"
           done
@@ -62,12 +62,13 @@ jobs:
           python -m unittest white_label.tests.test_white_label_rc5 -v
           python -m unittest white_label.tests.test_white_label_rc6 -v
           python -m unittest white_label.tests.test_white_label_rc7 -v
+          python -m unittest white_label.tests.test_white_label_v030 -v
 
       - name: Standalone Python tests (explicit + reversed order + automatic discovery)
         run: |
           set -e
-          python -m unittest white_label.tests.test_white_label_unit white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_stage2e white_label.tests.test_white_label_rc5 white_label.tests.test_white_label_rc6 white_label.tests.test_white_label_rc7 -v
-          python -m unittest white_label.tests.test_white_label_rc7 white_label.tests.test_white_label_rc6 white_label.tests.test_white_label_rc5 white_label.tests.test_white_label_stage2e white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_unit -v
+          python -m unittest white_label.tests.test_white_label_unit white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_stage2e white_label.tests.test_white_label_rc5 white_label.tests.test_white_label_rc6 white_label.tests.test_white_label_rc7 white_label.tests.test_white_label_v030 -v
+          python -m unittest white_label.tests.test_white_label_v030 white_label.tests.test_white_label_rc7 white_label.tests.test_white_label_rc6 white_label.tests.test_white_label_rc5 white_label.tests.test_white_label_stage2e white_label.tests.test_white_label_rc2 white_label.tests.test_white_label_phase3_2 white_label.tests.test_white_label_phase3_1 white_label.tests.test_white_label_phase3 white_label.tests.test_white_label_unit -v
           python -m unittest discover -s white_label/tests -p "test_white_label*.py" -v
 
       - name: Standalone JS override regression tests (esbuild)
@@ -163,3 +164,4 @@ jobs:
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc5
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc6
           bench --site test.localhost run-tests --module white_label.tests.test_white_label_rc7
+          bench --site test.localhost run-tests --module white_label.tests.test_white_label_v030

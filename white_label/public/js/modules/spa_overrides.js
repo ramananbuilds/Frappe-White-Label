@@ -26,6 +26,8 @@ import {
 	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
+import { getJsAdapter, getJsAdapterForPrefix } from "../adapters/registry";
+import { swapMatchingBrandImages } from "../adapters/shared";
 
 let spaObserver = null;
 let currentSpaContext = null;
@@ -56,12 +58,16 @@ function findMatchingApp(config, spaPrefix) {
 			return [appName, cfg];
 		}
 	}
-	// Built-in SPA prefix fallback (covers /crm, /helpdesk, /hrms, /wiki-app, /wiki before sync runs).
-	const builtIn = { "/crm": "crm", "/helpdesk": "helpdesk", "/hrms": "hrms", "/wiki-app": "wiki", "/wiki": "wiki" };
-	for (const [p, name] of Object.entries(builtIn)) {
-		if (prefix === p || prefix.startsWith(p + "/")) {
-			return [name, ((config && config.apps) || {})[name] || { is_active: false, spa: { is_spa: true, route_prefix: p } }];
-		}
+	// Built-in SPA prefix fallback sourced from the JS adapter registry.
+	const adapter = getJsAdapterForPrefix(prefix);
+	if (adapter && adapter.app_name) {
+		return [
+			adapter.app_name,
+			((config && config.apps) || {})[adapter.app_name] || {
+				is_active: false,
+				spa: { is_spa: true, route_prefix: adapter.route_prefix || prefix },
+			},
+		];
 	}
 	return [null, null];
 }
@@ -187,52 +193,18 @@ function applySpaBrandLogos(config, appName, appCfg) {
 		}
 	});
 
-	// 2. Scoped inline SVG replacement for CRM (0 0 300 300) and Helpdesk (0 0 118 118),
-	//    including their /setup wizards and portal previews.
-	if (appName === "crm") {
-		document.querySelectorAll('svg[viewBox="0 0 300 300"], svg[viewBox="0 0 24 24"][class*="text-ink"], svg[viewBox="0 0 20 20"]').forEach((svg) => {
-			if (!isBrandLogoContainer(svg)) return;
-			if (svg.getAttribute("viewBox") !== "0 0 300 300") return;
-			swapInlineBrandSvg(svg, spaLogo, brandLabel);
-		});
-		// Also swap CRM setup purple logo icons (distinct square rounded SVG with path fill or inline img).
-		document.querySelectorAll("img[src*='crm'], img[src*='frappe']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "helpdesk") {
-		document.querySelectorAll('svg[viewBox="0 0 118 118"]').forEach((svg) => {
-			if (!isBrandLogoContainer(svg)) return;
-			swapInlineBrandSvg(svg, spaLogo, brandLabel);
-		});
-		// Helpdesk setup wizard renders a ticket brand mark inside an img or rounded box SVG.
-		document.querySelectorAll("img[src*='helpdesk'], img[src*='frappe']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "hrms") {
-		document.querySelectorAll("img[src*='hrms'], img[src*='frappe-hr']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "wiki") {
-		document.querySelectorAll("img[src*='/wiki/images/frappe-wiki-logo'], img[src*='/wiki/images/frappe-wiki-favicon']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			img.setAttribute("src", spaLogo);
-			img.style.objectFit = "contain";
-		});
+	// 2. Scoped inline SVG & brand-image replacement driven by the active JS adapter.
+	const adapter = getJsAdapter(appName);
+	if (adapter) {
+		for (const vb of adapter.inline_svg_viewboxes || []) {
+			document.querySelectorAll(`svg[viewBox="${vb}"]`).forEach((svg) => {
+				if (!isBrandLogoContainer(svg)) return;
+				swapInlineBrandSvg(svg, spaLogo, brandLabel);
+			});
+		}
+		if (typeof adapter.logo_match === "function") {
+			swapMatchingBrandImages(document, appName, spaLogo, adapter.logo_match);
+		}
 	}
 
 	// 3. Map every switcher icon across BOTH CRM and Helpdesk Apps menus by target key.
@@ -354,12 +326,18 @@ export function installSpaOverrides(config, spaPrefix) {
 	// Apply brand title, favicon, logos, and menu filtering immediately.
 	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
 	const brand = ((config.product_name || config.brand_name) || "").trim();
-	const appLabel = customTitle || ({ crm: "CRM", helpdesk: "Helpdesk", hrms: "HR", wiki: "Wiki" }[appName] || appName);
+	const adapterMeta = getJsAdapter(appName);
+	const appLabel = customTitle || (adapterMeta && adapterMeta.display_label) || appName;
 	const fmt = (config.browser_title_format || "").trim();
 	const title = fmt && brand
 		? fmt.replace(/\{app\}/g, appLabel).replace(/\{brand\}/g, brand)
 		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
-	if (title && (document.title.includes("Frappe") || document.title === "Helpdesk" || document.title === "CRM" || document.title === "HR" || document.title === "Wiki")) {
+	if (
+		title &&
+		(document.title.includes("Frappe") ||
+			document.title === appLabel ||
+			["Helpdesk", "CRM", "HR", "Wiki", "Insights", "Raven", "Learning", "Lending"].includes(document.title))
+	) {
 		document.title = title;
 	}
 	const favicon = (config.assets && config.assets.favicon) || appCfg.custom_favicon || appCfg.custom_logo || (config.assets && config.assets.logo);

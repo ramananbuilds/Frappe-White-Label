@@ -271,4 +271,27 @@ assert.equal(applyToString("https://example.com/frappe?ref=frappe", rc6Rules), "
 assert.equal(applyToString("/assets/frappe/images/logo.svg", rc6Rules), "/assets/frappe/images/logo.svg");
 assert.equal(applyToString("Welcome to Frappe Framework", rc6Rules), "Welcome to AcmeCloud");
 
+// 10. Regression (v0.3.0): Modular JS adapter registry covers Insights, Raven, LMS, Lending,
+//     protects customer-authored content selectors, and keeps Raven lightweight.
+const { getJsAdapter, getJsAdapterForPrefix, buildSwitcherLogoMap, buildLabelAliasMap } = await import("../public/js/adapters/registry.js");
+const { GLOBAL_PROTECTED_SELECTORS } = await import("../public/js/adapters/shared.js");
+assert.equal(getJsAdapter("insights").display_label, "Insights");
+assert.equal(getJsAdapter("raven").framework, "react");
+assert.equal(getJsAdapter("raven").skip_global_text_replacer, true, "Raven must skip global text-node MutationObserver");
+assert.equal(getJsAdapterForPrefix("/lms/courses").app_name, "lms");
+assert.equal(getJsAdapter("lending").route_prefix, null);
+const logoMap = buildSwitcherLogoMap();
+assert.equal(logoMap["/assets/insights/frontend/insights-logo.png"], "insights");
+assert.equal(logoMap["/assets/raven/raven_logo.svg"], "raven");
+assert.equal(logoMap["/assets/lms/frontend/learning.svg"], "lms");
+assert.equal(logoMap["/assets/lending/images/frappe-lending-logo.svg"], "lending");
+const aliases = buildLabelAliasMap();
+assert.equal(aliases["intelligence"], "insights");
+assert.equal(aliases["connect"], "raven");
+assert.equal(aliases["learning"], "lms");
+assert.ok(GLOBAL_PROTECTED_SELECTORS.includes(".cm-editor"), "Insights SQL editor must be protected");
+assert.ok(GLOBAL_PROTECTED_SELECTORS.includes("[data-message-id]"), "Raven messages must be protected");
+assert.ok(GLOBAL_PROTECTED_SELECTORS.includes(".lms-certificate"), "LMS certificates must be protected");
+assert.ok(GLOBAL_PROTECTED_SELECTORS.includes("[data-doctype^='Loan ']"), "Lending loan forms must be protected");
+
 console.log("test_js_overrides.mjs: ALL PASSED");

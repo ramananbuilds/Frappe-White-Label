@@ -26,6 +26,9 @@ import {
 	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
+import { buildLabelAliasMap } from "../adapters/registry";
+
+const _LABEL_ALIAS_MAP = buildLabelAliasMap();
 
 let uiObserver = null;
 let themeObserver = null;
@@ -431,23 +434,8 @@ export function resolveDeskIconAppKey(img, config) {
 			const name = String(item.name || "").trim().toLowerCase();
 			if (dataId === title || dataId === name) return item.name || null;
 		}
-		const labelFallback = {
-			erp: "erpnext",
-			erpnext: "erpnext",
-			hr: "hrms",
-			"frappe hr": "hrms",
-			hrms: "hrms",
-			crm: "crm",
-			"frappe crm": "crm",
-			helpdesk: "helpdesk",
-			"frappe helpdesk": "helpdesk",
-			framework: "frappe",
-			"frappe framework": "frappe",
-			wiki: "wiki",
-			"frappe wiki": "wiki",
-		};
-		if (Object.prototype.hasOwnProperty.call(labelFallback, dataId)) {
-			return labelFallback[dataId];
+		if (Object.prototype.hasOwnProperty.call(_LABEL_ALIAS_MAP, dataId)) {
+			return _LABEL_ALIAS_MAP[dataId];
 		}
 	}
 	return null;
@@ -457,7 +445,7 @@ function isCustomNonUpstreamUrl(src) {
 	if (!src || typeof src !== "string") return false;
 	const s = src.trim();
 	if (!s || s.startsWith("data:image/svg+xml")) return false;
-	if (/^\/assets\/(frappe|erpnext|hrms|crm|helpdesk|insights|drive|gameplan|builder|mail|meet|lms|wiki|telephony)\//i.test(s)) {
+	if (/^\/assets\/(frappe|erpnext|hrms|crm|helpdesk|insights|raven|lending|drive|gameplan|builder|mail|meet|lms|wiki|telephony)\//i.test(s)) {
 		return false;
 	}
 	return isSafeAssetUrl(s);
@@ -582,6 +570,11 @@ function appKeyForSrc(src) {
 	if (src.includes("/hrms/")) return "hrms";
 	if (src.includes("/crm/")) return "crm";
 	if (src.includes("/helpdesk/desk/favicon")) return "helpdesk";
+	if (src.includes("/insights/")) return "insights";
+	if (src.includes("/raven/")) return "raven";
+	if (src.includes("/lms/")) return "lms";
+	if (src.includes("/lending/")) return "lending";
+	if (src.includes("/wiki/")) return "wiki";
 	if (src.includes("/helpdesk/desk/desk.png") || src.includes("/frappe/")) return "frappe";
 	return null;
 }

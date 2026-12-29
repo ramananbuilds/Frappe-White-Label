@@ -4,6 +4,10 @@ import html
 
 import frappe
 
+from white_label.adapters.registry import (
+	get_all_upstream_logo_prefixes,
+	get_installed_client_adapters,
+)
 from white_label.utils.assets import (
 	DEFAULT_FALLBACK_LOGO,
 	get_image_mime_type,
@@ -17,13 +21,7 @@ from white_label.utils.image_optimize import get_optimized_asset_url
 CACHE_KEY = "white_label:bootinfo"
 CACHE_TTL = 300
 
-_UPSTREAM_LOGO_PREFIXES = (
-	"/assets/frappe/",
-	"/assets/erpnext/",
-	"/assets/hrms/",
-	"/assets/crm/images/logo",
-	"/assets/helpdesk/desk/",
-)
+_UPSTREAM_LOGO_PREFIXES = get_all_upstream_logo_prefixes(include_external=False)
 
 
 def _get_field(obj, key: str, default=None):
@@ -529,6 +527,10 @@ def _build_payload() -> dict:
 	global_payload["apps"] = apps_payload
 	global_payload["disabled_spa_apps"] = sorted(disabled_spa_apps)
 	global_payload["installed_apps"] = sorted(installed)
+	try:
+		global_payload["adapters"] = get_installed_client_adapters(installed)
+	except Exception:
+		global_payload["adapters"] = {}
 	return global_payload
 
 

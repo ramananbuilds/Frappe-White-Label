@@ -6,6 +6,7 @@ import { installLinkBlocker } from "./modules/link_blocker";
 import { installSpaOverrides } from "./modules/spa_overrides";
 import { installTheme } from "./modules/theme";
 import { ensureStyleTag } from "./modules/logo_map";
+import { getJsAdapterForPrefix } from "./adapters/registry";
 
 const CONFIG_URL = "/api/method/white_label.api.branding.get_config";
 let historyHooked = false;
@@ -34,11 +35,14 @@ async function start() {
 	installTheme(config.theme);
 	installSpaOverrides(config, spaPrefix);
 
-	installTextReplacer(getMergedTextReplacementsForSpa(config, spaPrefix), {
-		scan_text_nodes: config.text_policy?.scan_text_nodes,
-		scan_attributes: config.text_policy?.scan_attributes,
-		scan_titles_and_meta: config.text_policy?.scan_titles_and_meta,
-	});
+	const activeAdapter = getJsAdapterForPrefix(spaPrefix);
+	if (!activeAdapter || !activeAdapter.skip_global_text_replacer) {
+		installTextReplacer(getMergedTextReplacementsForSpa(config, spaPrefix), {
+			scan_text_nodes: config.text_policy?.scan_text_nodes,
+			scan_attributes: config.text_policy?.scan_attributes,
+			scan_titles_and_meta: config.text_policy?.scan_titles_and_meta,
+		});
+	}
 
 	installLinkBlocker(config.url_policy || {});
 
@@ -110,6 +114,11 @@ function getMergedTextReplacementsForSpa(config, spaPrefix) {
 		addRule({ find: "Frappe CRM", replace: "CRM", case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "Frappe HR", replace: "HR", case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "Frappe Wiki", replace: "Wiki", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Insights", replace: "Insights", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Raven", replace: "Raven", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Learning", replace: "Learning", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe LMS", replace: "Learning", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Lending", replace: "Lending", case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "ERPNext", replace: displayBrand, case_sensitive: true, whole_word: true, is_regex: false });
 	}
 	return rules;

@@ -23,6 +23,7 @@ except Exception:
 		def get_data(self, as_text=False):
 			return self._body.decode("utf-8") if as_text else self._body
 
+from white_label.adapters.registry import get_manifest_apps
 from white_label.utils.assets import (
 	DEFAULT_BRAND_NAME,
 	DEFAULT_FALLBACK_LOGO,
@@ -34,22 +35,11 @@ from white_label.utils.image_optimize import get_optimized_asset_url
 
 no_cache = True
 
-_MANIFEST_PATHS = frozenset({
-	"manifest.json",
-	"wl-manifest.json",
-	"manifest",
-	"wl-manifest-crm.json",
-	"wl-manifest-helpdesk.json",
-	"wl-manifest-hrms.json",
-	"wl-manifest-wiki.json",
-})
-
-_APP_MANIFEST_DEFAULTS = {
-	"crm": {"label": "CRM", "start_url": "/crm", "scope": "/crm"},
-	"helpdesk": {"label": "Helpdesk", "start_url": "/helpdesk", "scope": "/helpdesk"},
-	"hrms": {"label": "HR", "start_url": "/hrms", "scope": "/hrms"},
-	"wiki": {"label": "Wiki", "start_url": "/wiki-app", "scope": "/wiki-app"},
-}
+_APP_MANIFEST_DEFAULTS = get_manifest_apps(include_external=False)
+_MANIFEST_PATHS = frozenset(
+	{"manifest.json", "wl-manifest.json", "manifest"}
+	| {f"wl-manifest-{app}.json" for app in _APP_MANIFEST_DEFAULTS}
+)
 
 
 def _app_from_path(path: str | None) -> str | None:
@@ -152,7 +142,7 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 	elif fav_enc not in (icon_192, icon_512):
 		icons.append({"src": fav_enc, "sizes": "any", "type": fav_type, "purpose": "any"})
 
-	return {
+	payload = {
 		"id": manifest_id,
 		"name": brand,
 		"short_name": _short_name(brand),
@@ -163,6 +153,9 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 		"theme_color": theme_color,
 		"icons": icons,
 	}
+	if app_meta and app_meta.get("share_target"):
+		payload["share_target"] = app_meta["share_target"]
+	return payload
 
 
 try:

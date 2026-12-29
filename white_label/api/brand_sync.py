@@ -4,30 +4,13 @@ import json
 
 import frappe
 
+from white_label.adapters.registry import get_native_brand_targets
 from white_label.boot import _get_bootinfo_payload, clear_cache
 from white_label.utils.assets import safe_public_asset_url
 
-# Maps standalone SPA apps to their native brand settings Single DocTypes.
-# Verified against CRM v16.8.0 (BrandSettings.vue / FCRM Settings) and
-# Helpdesk v16.3.0 (Branding.vue / HD Settings).
-NATIVE_BRAND_TARGETS: dict[str, dict] = {
-	"crm": {
-		"doctype": "FCRM Settings",
-		"fields": {
-			"brand_name": "custom_title",
-			"brand_logo": "custom_logo",
-			"favicon": "custom_favicon",
-		},
-	},
-	"helpdesk": {
-		"doctype": "HD Settings",
-		"fields": {
-			"brand_name": "custom_title",
-			"brand_logo": "custom_logo",
-			"favicon": "custom_favicon",
-		},
-	},
-}
+# Maps standalone SPA apps to their native brand settings Single DocTypes,
+# sourced from the modular application adapter registry.
+NATIVE_BRAND_TARGETS: dict[str, dict] = get_native_brand_targets()
 
 ROLLBACK_CACHE_KEY = "white_label:brand_sync_rollback"
 

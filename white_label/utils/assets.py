@@ -37,18 +37,11 @@ UPSTREAM_SUPPORT_LABELS = frozenset({
 	"support.frappe.io",
 })
 
-# Observed switcher asset paths mapped to their target app technical key.
-SWITCHER_IMAGE_APP_MAP: dict[str, str] = {
-	"/assets/frappe/images/framework.png": "frappe",
-	"/assets/frappe/images/frappe-framework-logo.svg": "frappe",
-	"/assets/helpdesk/desk/desk.png": "frappe",
-	"/assets/erpnext/images/erpnext-logo.svg": "erpnext",
-	"/assets/hrms/images/frappe-hr-logo.svg": "hrms",
-	"/assets/crm/images/logo.svg": "crm",
-	"/assets/helpdesk/desk/favicon.svg": "helpdesk",
-	"/assets/wiki/images/frappe-wiki-logo.svg": "wiki",
-	"/assets/wiki/images/frappe-wiki-favicon.png": "wiki",
-}
+# Observed switcher asset paths mapped to their target app technical key,
+# sourced from the declarative adapter registry.
+from white_label.adapters.registry import get_all_upstream_logo_paths as _get_logo_paths
+
+SWITCHER_IMAGE_APP_MAP: dict[str, str] = _get_logo_paths(include_external=False)
 
 _MIME_BY_EXT = {
 	".svg": "image/svg+xml",

@@ -1,21 +1,12 @@
 // Shared helpers for asset validation, switcher app-key mapping,
 // upstream URL/support detection, and safe CSS selector checks.
+import { buildSwitcherLogoMap } from "../adapters/registry";
 
 export const FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg";
 
 // Observed switcher image paths mapped to their target app technical key,
-// regardless of which app hosts the menu.
-export const SWITCHER_IMAGE_MAP = {
-	"/assets/frappe/images/framework.png": "frappe",
-	"/assets/frappe/images/frappe-framework-logo.svg": "frappe",
-	"/assets/helpdesk/desk/desk.png": "frappe",
-	"/assets/erpnext/images/erpnext-logo.svg": "erpnext",
-	"/assets/hrms/images/frappe-hr-logo.svg": "hrms",
-	"/assets/crm/images/logo.svg": "crm",
-	"/assets/helpdesk/desk/favicon.svg": "helpdesk",
-	"/assets/wiki/images/frappe-wiki-logo.svg": "wiki",
-	"/assets/wiki/images/frappe-wiki-favicon.png": "wiki",
-};
+// sourced from the JS adapter registry.
+export const SWITCHER_IMAGE_MAP = buildSwitcherLogoMap();
 
 const UPSTREAM_VENDOR_HOSTS = [
 	"frappe.io",

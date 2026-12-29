@@ -1,22 +1,12 @@
 // TreeWalker for text nodes plus attribute scan plus a single MutationObserver
 // to catch dynamic content. Skips scripts, styles, form inputs, editable areas,
-// legal notices, and customer-authored document values.
+// legal notices, chat messages, SQL editors, LMS lessons/certificates, and
+// customer-authored document values.
+import { GLOBAL_PROTECTED_SELECTORS } from "../adapters/shared";
 
 const ATTRS = ["title", "alt", "placeholder", "aria-label", "aria-description", "data-original-title"];
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "CODE", "PRE"]);
-const SKIP_CONTAINER_SELECTOR = [
-	"[data-wl-skip]",
-	"[data-wl-legal]",
-	"[contenteditable='true']",
-	"[contenteditable='']",
-	".ql-editor",
-	".ce-block",
-	".frappe-control .control-value",
-	".like-disabled-input",
-	".timeline-item .content",
-	".comment-box",
-	".mail-content",
-].join(",");
+const SKIP_CONTAINER_SELECTOR = GLOBAL_PROTECTED_SELECTORS.join(",");
 
 function shouldSkipElement(el) {
 	if (!el || el.nodeType !== 1) return false;

@@ -2,7 +2,23 @@
 // click events on matching anchors, and window.open ONLY for matched policy URLs.
 // Uses strict parsed hostname matching for `host` rules.
 
-const SKIP_LINK_CONTEXT = "[data-wl-skip],[data-wl-legal],.ql-editor,.timeline-item .content,.comment-box,.mail-content";
+const SKIP_LINK_CONTEXT = [
+	"[data-wl-skip]",
+	"[data-wl-legal]",
+	".ql-editor",
+	".timeline-item .content",
+	".comment-box",
+	".mail-content",
+	"[data-message-id]",
+	"[data-raven-message]",
+	".ProseMirror",
+	".tiptap",
+	".raven-message-content",
+	".lms-certificate",
+	".certificate-container",
+	".course-lesson-content",
+	".cm-editor",
+].join(",");
 
 function hostMatches(host, domain) {
 	const h = String(host || "").toLowerCase().replace(/\.$/, "");

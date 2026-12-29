@@ -48,9 +48,11 @@ website_route_rules = [
 	{"from_route": "/wl-manifest.json", "to_route": "manifest"},
 ]
 
-# Lifecycle
+# Lifecycle (includes automatic discovery when OTHER apps are installed/removed)
 after_install = "white_label.install.after_install"
 after_migrate = "white_label.install.after_migrate"
+after_app_install = ["white_label.discovery.on_app_installed"]
+after_app_uninstall = ["white_label.discovery.on_app_uninstalled"]
 before_uninstall = "white_label.install.before_uninstall"
 
 # Keep App Branding Config in sync with frappe.get_installed_apps().
