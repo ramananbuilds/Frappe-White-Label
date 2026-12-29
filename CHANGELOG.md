@@ -8,6 +8,50 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+First stable `0.3.0` release adding modular multi-application adapters, automatic
+per-site application discovery, explicit branding inheritance, portable ZIP
+branding profiles, per-app PWA manifests, and live-verified 8-app fixes across
+Frappe `version-15` and `version-16`.
+
+### Fixed Since `0.3.0-rc.1`
+
+- **Profile activation of untouched auto-discovered apps (`discovery.py`, `profiles.py`):**
+  Recorded `STATE_DEFAULT` for `is_active=0` on newly discovered `App Branding Config`
+  rows and allowed untouched empty stub rows to activate when applying a profile with
+  `preserve_overrides=True`, while still preserving explicit `STATE_DISABLED` opt-outs.
+- **Dark-mode navbar logo swap (`ui_overrides.js`):**
+  Recognized `/files/wl-profiles/`, `/files/wl-cache/`, `.navbar-home img`, and
+  `data-wl-managed` so switching between light and dark themes reliably swaps
+  `navbar_logo` ↔ `dark_logo` even when Frappe rendered the raw `Navbar Settings.app_logo`.
+- **Workspace sidebar icons (`ui_overrides.js`):**
+  Used `resolveSquareIcon()` for `frappe.boot.app_data[].app_logo_url` so Frappe v16
+  `28×28` sidebar `.header-logo` slots render crisp square icons instead of squishing
+  wide horizontal wordmarks.
+- **Mobile Desk header layout (`ui_overrides.js`):**
+  Swapped `.desktop-header .navbar-home img` to the square icon on `<=640px` viewports
+  and constrained max logo dimensions to eliminate overlap with the `"Desktop"` heading.
+- **Insights v3 & LMS v16 logo replacement (`adapters/insights.js`, `adapters/lms.js`, `spa_overrides.js`):**
+  Replaced Insights' Vite-inlined `data:image/svg+xml` `118×118` sidebar logo and LMS's
+  inline `viewBox="0 0 80 79"` icon in both sidebar and onboarding card.
+- **Customer-authored text protection (`adapters/shared.js`, `adapters/lms.js`):**
+  Protected Desk form fields, child-table grid cells, list rows (`Link`, `Data`, `Text`,
+  `.grid-body`, `.grid-row`, `.list-row-col`), and LMS course card descriptions
+  (`.short-introduction`, `.course-card`, `.course-description`).
+- **Per-app PWA manifest favicon (`www/manifest.py`):**
+  Preferred `app_cfg.custom_favicon` over `global_favicon` for `/wl-manifest-<app>.json`.
+- **Rollback fail-safe (`profiles.py`):**
+  Refused file deletion on rollback if external `File` reference lookup fails and logged
+  cleanup errors explicitly.
+
+### Tests
+
+- `128/128` standalone Python unit tests (`test_white_label_*.py`), `esbuild` JS
+  regression suite (`ALL PASSED`), Ruff clean, GitHub CI green across `version-15`
+  and `version-16`, plus live authenticated browser verification across 8 products
+  (ERP, HR, CRM, Helpdesk, Insights, Raven, LMS, Lending).
+
 ## [0.3.0-rc.1] - 2026-12-29 (Prerelease)
 
 Modular multi-application white-labelling release candidate supporting all major

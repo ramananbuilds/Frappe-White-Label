@@ -8,7 +8,7 @@ Builder, Mail, Meet, LMS).
 Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
 Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-> **Current release candidate:** `v0.3.0-rc.1` (PEP 440 Python package version: `0.3.0rc1`; last stable: `v0.2.0`).
+> **Current stable release:** `v0.3.0` (PEP 440 Python package version: `0.3.0`; previous stable: `v0.2.0`).
 > Core Frappe `version-15` and `version-16` support is retained; optional apps are discovered per site without modifying upstream source.
 
 ## Features
@@ -63,10 +63,10 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
 | Frappe Helpdesk | `v16` | Verified (setup, telemetry consent & tickets) |
 | Frappe Wiki | `v3.7.0` (`/wiki-app` + `/docs/*`) | Verified (favicon, sidebar icon, untouched demo page) |
 | Frappe Telephony | `v0.0.1` | Verified via integrated CRM Call Logs |
-| Frappe Insights | `v3.52.2` | Adapter + staged verification (`version-16`) |
-| Raven | `v3.3.0` | Adapter + staged verification (`version-16`, React 19/Vite 8) |
-| Frappe Learning (LMS) | `v16.8.0` (requires `frappe/payments`) | Adapter + staged verification (`version-16`) |
-| Frappe Lending | `v16.8.7` (requires `erpnext`) | Adapter + staged verification (`version-16`) |
+| Frappe Insights | `v3.52.2` | Live browser verified (`version-16`) |
+| Raven | `v3.3.0` | Live browser verified (`version-16`, React 19/Vite 8) |
+| Frappe Learning (LMS) | `v16.8.0` (requires `frappe/payments`) | Live browser verified (`version-16`) |
+| Frappe Lending | `v16.8.7` (requires `erpnext`) | Live browser verified (`version-16`) |
 | Frappe Payments | `v16.0.2` (LMS dependency) | Supporting dependency |
 | Redis | `7-alpine` | CI verified |
 
@@ -76,7 +76,7 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
 
 ```bash
 cd ~/frappe-bench
-bench get-app --branch v0.2.0 https://github.com/ramananbuilds/Frappe-White-Label
+bench get-app --branch v0.3.0 https://github.com/ramananbuilds/Frappe-White-Label
 bench --site <site> install-app white_label
 bench --site <site> migrate
 bench build --app white_label
@@ -89,7 +89,7 @@ bench restart
 Add the pinned ref to your image build (`apps.json` or `Dockerfile`):
 
 ```dockerfile
-ARG WHITE_LABEL_REF=v0.2.0
+ARG WHITE_LABEL_REF=v0.3.0
 RUN bench get-app --branch ${WHITE_LABEL_REF} https://github.com/ramananbuilds/Frappe-White-Label
 ```
 
