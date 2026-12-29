@@ -472,10 +472,10 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 	if isinstance(assets, dict):
 		global_payload["original_assets"] = dict(assets)
 		for key, kind, sq in (
-			("logo", "icon", False),
-			("dark_logo", "icon", False),
+			("logo", "logo", False),
+			("dark_logo", "logo", False),
 			("login_logo", "splash", False),
-			("navbar_logo", "icon", False),
+			("navbar_logo", "logo", False),
 			("email_logo", "splash", False),
 			("print_logo", "splash", False),
 			("square_icon", "icon", True),
