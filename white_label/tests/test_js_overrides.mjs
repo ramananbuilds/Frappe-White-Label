@@ -371,6 +371,10 @@ assert.equal(globalThis.document.title, "Workbooks | Intelligence", "Trailing up
 applySpaSidebarLabel(v033Cfg, "insights", v033Cfg.apps.insights);
 assert.equal(mockInsightLabel.textContent, "Intelligence", "Insights sidebar header brand label must rewrite to 'Intelligence'");
 assert.equal(mockProtectedLabel.textContent, "Insights", "Protected table/editor cell must NEVER be rewritten");
+assert.equal(getJsAdapter("helpdesk").skip_global_text_replacer, true, "Helpdesk must skip global text replacer to protect ticket subjects/replies");
+assert.equal(getJsAdapter("crm").skip_global_text_replacer, true, "CRM must skip global text replacer to protect leads/deals/notes");
+assert.equal(getJsAdapter("insights").skip_global_text_replacer, true, "Insights must skip global text replacer to protect SQL/dashboards");
+assert.equal(getJsAdapter("lms").skip_global_text_replacer, true, "LMS must skip global text replacer to protect courses/lessons");
 globalThis.document = prevDoc3;
 
 console.log("test_js_overrides.mjs: ALL PASSED");

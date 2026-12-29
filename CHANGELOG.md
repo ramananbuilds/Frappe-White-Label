@@ -34,6 +34,12 @@ Raven onboarding title, and dynamic custom app titles in SPA text replacement).
   Resolved configured `custom_title` from `config.apps[key]` for `"Frappe
   Insights"`, `"Frappe Raven"`, `"Frappe Helpdesk"`, `"Frappe CRM"`, etc.
   instead of hardcoding upstream names.
+- **Customer-authored SPA content protection (`public/js/adapters/{helpdesk,crm,insights,lms}.js`):**
+  Set `skip_global_text_replacer: true` and added list/table/editor protected
+  selectors across Helpdesk, CRM, Insights, and LMS so customer-authored ticket
+  subjects (e.g. `"ERPNext stock report question"`), CRM notes, SQL queries,
+  and LMS course titles/lessons are never mutated by global body text rules
+  while chrome titles, sidebar labels, logos, and menus remain branded.
 
 ## [0.3.2] - 2026-12-29
 

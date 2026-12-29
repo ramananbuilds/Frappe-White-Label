@@ -12,4 +12,6 @@ export const lmsAdapter = {
 	protected_selectors: [".lms-certificate", ".certificate-container", ".course-lesson-content", ".course-card", ".course-description", ".short-introduction", ".quiz-question"],
 	supports_setup_scrub: false,
 	supports_promo_scrub: false,
+	// Protect instructor-authored courses, lessons, descriptions, quizzes, and certificates from global body text replacement.
+	skip_global_text_replacer: true,
 };

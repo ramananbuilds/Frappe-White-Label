@@ -345,7 +345,8 @@ export function cleanupSpaOverrides() {
 export function applySpaSidebarLabel(config, appName, appCfg) {
 	if (typeof document === "undefined" || !config || !appCfg || !appCfg.is_active) return;
 	const adapterMeta = getJsAdapter(appName);
-	if (adapterMeta && adapterMeta.skip_global_text_replacer) return;
+	// Safe even when skip_global_text_replacer is true: only touches exact standalone
+	// app-chrome brand labels inside sidebar/header elements, never body copy or records.
 	const customTitle = (appCfg.custom_title || "").trim();
 	const nativeLabel = ((adapterMeta && adapterMeta.display_label) || "").trim();
 	if (!customTitle || !nativeLabel || customTitle.toLowerCase() === nativeLabel.toLowerCase()) return;
