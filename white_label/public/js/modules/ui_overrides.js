@@ -83,10 +83,11 @@ function applyNavbarLogoCss(config) {
 	const desktopH = Number.isFinite(raw) && raw > 0 ? Math.max(12, Math.min(48, Math.round(raw))) : 22;
 	const mobileH = Math.max(18, Math.min(20, Math.round(desktopH * 0.86)));
 	const rules = [
-		`.navbar-brand, a.navbar-home, .desktop-header .navbar-home { display: inline-flex !important; align-items: center !important; padding-left: 16px !important; margin-left: 0 !important; }`,
+		`.navbar-brand, .navbar-home, .desktop-navbar .navbar-home, .desktop-header .navbar-home { display: inline-flex !important; align-items: center !important; padding-left: 16px !important; margin-left: 0 !important; }`,
 		`.navbar-brand > .navbar-home, .navbar-brand .navbar-home { padding-left: 0 !important; }`,
-		`.navbar-brand img, .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${desktopH}px !important; max-height: ${desktopH}px !important; max-width: 120px !important; width: auto !important; object-fit: contain !important; display: block !important; vertical-align: middle !important; }`,
-		`@media (max-width: 640px) { .navbar-brand img, .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${mobileH}px !important; max-height: 20px !important; max-width: 110px !important; width: auto !important; } }`,
+		`.desktop-navbar { padding-left: 0 !important; }`,
+		`.navbar-brand img, .navbar-home img, .desktop-navbar .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${desktopH}px !important; max-height: ${desktopH}px !important; max-width: 120px !important; width: auto !important; object-fit: contain !important; display: block !important; vertical-align: middle !important; }`,
+		`@media (max-width: 640px) { .navbar-brand img, .navbar-home img, .desktop-navbar .navbar-home img, .desktop-header .navbar-home img, header.navbar img.app-logo { height: ${mobileH}px !important; max-height: 20px !important; max-width: 110px !important; width: auto !important; } }`,
 	];
 	ensureStyleTag("navbar-logo", rules.join("\n"));
 }

@@ -8,7 +8,7 @@ Builder, Mail, Meet, LMS).
 Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
 Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-> **Current stable release:** `v0.3.0` (PEP 440 Python package version: `0.3.0`; previous stable: `v0.2.0`).
+> **Current stable release:** `v0.3.1` (PEP 440 Python package version: `0.3.1`; previous stable: `v0.3.0`).
 > Core Frappe `version-15` and `version-16` support is retained; optional apps are discovered per site without modifying upstream source.
 
 ## Features
@@ -76,7 +76,7 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
 
 ```bash
 cd ~/frappe-bench
-bench get-app --branch v0.3.0 https://github.com/ramananbuilds/Frappe-White-Label
+bench get-app --branch v0.3.1 https://github.com/ramananbuilds/Frappe-White-Label
 bench --site <site> install-app white_label
 bench --site <site> migrate
 bench build --app white_label
@@ -89,7 +89,7 @@ bench restart
 Add the pinned ref to your image build (`apps.json` or `Dockerfile`):
 
 ```dockerfile
-ARG WHITE_LABEL_REF=v0.3.0
+ARG WHITE_LABEL_REF=v0.3.1
 RUN bench get-app --branch ${WHITE_LABEL_REF} https://github.com/ramananbuilds/Frappe-White-Label
 ```
 
