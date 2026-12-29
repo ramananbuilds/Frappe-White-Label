@@ -20,9 +20,14 @@ DERIVATIVE_SIZES: dict[str, int] = {
 	"icon_32": 32,
 	"icon_48": 48,
 	"favicon": 64,
+	"icon_64": 64,
+	"icon_96": 96,
 	"icon": 128,
+	"apple_touch_180": 180,
 	"pwa_192": 192,
+	"icon_256": 256,
 	"splash": 256,
+	"logo": 512,
 	"pwa_512": 512,
 }
 
@@ -32,9 +37,13 @@ SQUARE_PAD_KINDS = frozenset({
 	"icon_16",
 	"icon_32",
 	"icon_48",
+	"icon_64",
+	"icon_96",
 	"favicon",
 	"icon",
+	"apple_touch_180",
 	"pwa_192",
+	"icon_256",
 	"pwa_512",
 })
 
@@ -193,14 +202,20 @@ def generate_all_derivatives() -> dict[str, str]:
 		for name in frappe.get_all("App Branding Config", pluck="name"):
 			try:
 				doc = frappe.get_cached_doc("App Branding Config", name)
-				if doc.custom_logo:
-					der = get_optimized_asset_url(doc.custom_logo, kind="icon", generate=True)
-					if der and der != doc.custom_logo:
-						generated[f"{name}.custom_logo"] = der
-				if doc.custom_favicon:
-					der = get_optimized_asset_url(doc.custom_favicon, kind="favicon", generate=True)
-					if der and der != doc.custom_favicon:
-						generated[f"{name}.custom_favicon"] = der
+				for field, kind, sq in (
+					("custom_logo", "logo", False),
+					("custom_dark_logo", "logo", False),
+					("custom_square_icon", "icon", True),
+					("custom_compact_symbol", "icon", True),
+					("custom_dark_compact_symbol", "icon", True),
+					("custom_favicon", "favicon", True),
+					("custom_pwa_icon", "pwa_192", True),
+				):
+					val = getattr(doc, field, None)
+					if val:
+						der = get_optimized_asset_url(val, kind=kind, generate=True, square_pad=sq)
+						if der and der != val:
+							generated[f"{name}.{field}"] = der
 			except Exception:
 				continue
 	except Exception:

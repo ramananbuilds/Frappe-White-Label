@@ -110,7 +110,10 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 					if getattr(app_cfg, "is_active", 0):
 						app_custom_title = (getattr(app_cfg, "custom_title", None) or "").strip()
 						app_icon_override = (
-							safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
+							safe_public_asset_url(getattr(app_cfg, "custom_pwa_icon", None))
+							or safe_public_asset_url(getattr(app_cfg, "custom_square_icon", None))
+							or safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
+							or safe_public_asset_url(getattr(app_cfg, "custom_compact_symbol", None))
 							or safe_public_asset_url(getattr(app_cfg, "custom_logo", None))
 						)
 				except Exception:

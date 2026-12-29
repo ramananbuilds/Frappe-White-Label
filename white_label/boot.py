@@ -181,16 +181,20 @@ def filter_navbar_dropdown(items: list | None, payload: dict, *, is_help_menu: b
 
 
 def _resolve_square_icon(payload: dict, app_cfg: dict | None = None) -> str:
-	"""5-tier square icon priority (never shrinks wide horizontal logos into squares):
-	1. App-specific square icon (custom_favicon / square custom_logo)
-	2. Configured square_icon
-	3. Configured pwa_icon
+	"""Square icon priority (never shrinks wide horizontal logos into squares when a square icon exists):
+	1. App-specific square icon (`custom_square_icon` -> `custom_compact_symbol` -> `custom_favicon` -> `custom_logo`)
+	2. Configured global `square_icon`
+	3. Configured global `pwa_icon`
 	4. Generated neutral branded monogram
 	5. Neutral bundled fallback
 	"""
 	from white_label.utils.assets import generate_monogram_data_url
 
 	if isinstance(app_cfg, dict) and app_cfg.get("is_active"):
+		if app_sq := safe_public_asset_url(app_cfg.get("custom_square_icon")):
+			return app_sq
+		if app_sym := safe_public_asset_url(app_cfg.get("custom_compact_symbol")):
+			return app_sym
 		if app_fav := safe_public_asset_url(app_cfg.get("custom_favicon")):
 			return app_fav
 		if app_logo := safe_public_asset_url(app_cfg.get("custom_logo")):
@@ -218,11 +222,14 @@ def _mutate_app_entry(meta: dict, apps_payload: dict, global_logo: str | None, p
 			return None
 		if cfg.get("custom_title"):
 			meta["app_title"] = _safe_str(cfg["custom_title"]) or meta.get("app_title")
-		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-		if custom_logo:
-			meta["app_logo_url"] = custom_logo
-		elif square_fallback:
-			meta["app_logo_url"] = square_fallback
+		preferred_icon = (
+			safe_public_asset_url(cfg.get("custom_square_icon"))
+			or safe_public_asset_url(cfg.get("custom_compact_symbol"))
+			or safe_public_asset_url(cfg.get("custom_logo"))
+			or square_fallback
+		)
+		if preferred_icon:
+			meta["app_logo_url"] = preferred_icon
 		if cfg.get("custom_home_route"):
 			meta["app_home"] = _safe_str(cfg["custom_home_route"]) or meta.get("app_home")
 		if cfg.get("custom_publisher"):
@@ -247,8 +254,12 @@ def _mutate_apps_data_entry(item: dict, apps_payload: dict, global_logo: str | N
 			return None
 		if cfg.get("custom_title"):
 			item["title"] = _safe_str(cfg["custom_title"]) or item.get("title")
-		custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-		item["logo"] = custom_logo or square_fallback or raw_logo or None
+		preferred_icon = (
+			safe_public_asset_url(cfg.get("custom_square_icon"))
+			or safe_public_asset_url(cfg.get("custom_compact_symbol"))
+			or safe_public_asset_url(cfg.get("custom_logo"))
+		)
+		item["logo"] = preferred_icon or square_fallback or raw_logo or None
 		if cfg.get("custom_home_route"):
 			item["route"] = _safe_str(cfg["custom_home_route"]) or item.get("route")
 	elif square_fallback and raw_logo and raw_logo.startswith(_UPSTREAM_LOGO_PREFIXES):
@@ -482,12 +493,18 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 	for app_name, cfg in apps_payload.items():
 		if not isinstance(cfg, dict):
 			continue
-		if cfg.get("custom_logo"):
-			cfg["original_custom_logo"] = cfg["custom_logo"]
-			cfg["custom_logo"] = get_optimized_asset_url(cfg["custom_logo"], kind="icon")
-		if cfg.get("custom_favicon"):
-			cfg["original_custom_favicon"] = cfg["custom_favicon"]
-			cfg["custom_favicon"] = get_optimized_asset_url(cfg["custom_favicon"], kind="favicon")
+		for field, kind, sq in (
+			("custom_logo", "logo", False),
+			("custom_dark_logo", "logo", False),
+			("custom_square_icon", "icon", True),
+			("custom_compact_symbol", "icon", True),
+			("custom_dark_compact_symbol", "icon", True),
+			("custom_favicon", "favicon", True),
+			("custom_pwa_icon", "pwa_192", True),
+		):
+			if cfg.get(field):
+				cfg[f"original_{field}"] = cfg[field]
+				cfg[field] = get_optimized_asset_url(cfg[field], kind=kind, square_pad=sq)
 
 
 def _build_payload() -> dict:

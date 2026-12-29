@@ -22,8 +22,21 @@ def _desired_values(app_name: str, payload: dict) -> dict[str, str | None]:
 		return {}
 	return {
 		"brand_name": cfg.get("custom_title") or payload.get("brand_name") or None,
-		"brand_logo": safe_public_asset_url(cfg.get("custom_logo")) or safe_public_asset_url(assets.get("logo")) or None,
-		"favicon": safe_public_asset_url(cfg.get("custom_favicon")) or safe_public_asset_url(assets.get("favicon")) or safe_public_asset_url(cfg.get("custom_logo")) or safe_public_asset_url(assets.get("logo")) or None,
+		"brand_logo": (
+			safe_public_asset_url(cfg.get("custom_square_icon"))
+			or safe_public_asset_url(cfg.get("custom_logo"))
+			or safe_public_asset_url(assets.get("logo"))
+			or None
+		),
+		"favicon": (
+			safe_public_asset_url(cfg.get("custom_favicon"))
+			or safe_public_asset_url(cfg.get("custom_square_icon"))
+			or safe_public_asset_url(cfg.get("custom_compact_symbol"))
+			or safe_public_asset_url(assets.get("favicon"))
+			or safe_public_asset_url(cfg.get("custom_logo"))
+			or safe_public_asset_url(assets.get("logo"))
+			or None
+		),
 	}
 
 

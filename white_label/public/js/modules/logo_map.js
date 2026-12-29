@@ -244,12 +244,12 @@ export function generateMonogramDataUrl(brandName, bgColor) {
 export function resolveSquareIcon(config, appKey) {
 	if (!config) return FALLBACK_LOGO;
 	const appCfg = (config.apps || {})[appKey];
-	// 1. Application-specific square icon
-	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_favicon)) {
-		return appCfg.custom_favicon;
-	}
-	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_logo)) {
-		return appCfg.custom_logo;
+	// 1. Application-specific square icon (prefer true square/symbol before wide logo)
+	if (appCfg && appCfg.is_active) {
+		if (isSafeAssetUrl(appCfg.custom_square_icon)) return appCfg.custom_square_icon;
+		if (isSafeAssetUrl(appCfg.custom_compact_symbol)) return appCfg.custom_compact_symbol;
+		if (isSafeAssetUrl(appCfg.custom_favicon)) return appCfg.custom_favicon;
+		if (isSafeAssetUrl(appCfg.custom_logo)) return appCfg.custom_logo;
 	}
 	const assets = config.assets || {};
 	// 2. Configured square brand icon
@@ -266,17 +266,37 @@ export function resolveSquareIcon(config, appKey) {
 	return FALLBACK_LOGO;
 }
 
-export function resolveAppLogo(config, appKey) {
+export function resolveAppLogo(config, appKey, opts = {}) {
 	if (!config) return FALLBACK_LOGO;
+	const dark = Boolean(opts && opts.dark);
 	const appCfg = (config.apps || {})[appKey];
+	const assets = config.assets || {};
+	if (dark) {
+		if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_dark_logo)) {
+			return appCfg.custom_dark_logo;
+		}
+		if (isSafeAssetUrl(assets.dark_logo)) return assets.dark_logo;
+	}
 	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_logo)) {
 		return appCfg.custom_logo;
 	}
-	const globalLogo = config.assets && config.assets.logo;
-	if (isSafeAssetUrl(globalLogo)) {
-		return globalLogo;
-	}
+	if (isSafeAssetUrl(assets.navbar_logo)) return assets.navbar_logo;
+	if (isSafeAssetUrl(assets.logo)) return assets.logo;
 	return FALLBACK_LOGO;
+}
+
+export function resolveCompactSymbol(config, appKey, opts = {}) {
+	if (!config) return FALLBACK_LOGO;
+	const dark = Boolean(opts && opts.dark);
+	const appCfg = (config.apps || {})[appKey];
+	if (appCfg && appCfg.is_active) {
+		if (dark && isSafeAssetUrl(appCfg.custom_dark_compact_symbol)) {
+			return appCfg.custom_dark_compact_symbol;
+		}
+		if (isSafeAssetUrl(appCfg.custom_compact_symbol)) return appCfg.custom_compact_symbol;
+		if (isSafeAssetUrl(appCfg.custom_square_icon)) return appCfg.custom_square_icon;
+	}
+	return resolveSquareIcon(config, appKey);
 }
 
 export function resolveAppKeyFromSrc(src) {

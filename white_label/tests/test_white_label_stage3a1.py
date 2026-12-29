@@ -436,6 +436,93 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 			else:
 				frappe.local.request = prev_req
 
+	def test_per_app_multi_variant_logos_and_profile_roundtrip(self):
+		from contextlib import ExitStack
+
+		from white_label.boot import _resolve_square_icon
+		from white_label.inheritance import resolve_app_effective_config
+
+		# Square icon priority must prefer custom_square_icon over horizontal custom_logo
+		payload = {"brand_name": "Acme", "assets": {"square_icon": "/files/global-sq.png"}}
+		app_cfg = {
+			"is_active": True,
+			"custom_logo": "/files/crm-horizontal.png",
+			"custom_dark_logo": "/files/crm-dark.png",
+			"custom_square_icon": "/files/crm-square.png",
+			"custom_compact_symbol": "/files/crm-sym.png",
+			"custom_dark_compact_symbol": "/files/crm-sym-dark.png",
+			"custom_favicon": "/files/crm-fav.png",
+			"custom_pwa_icon": "/files/crm-pwa.png",
+		}
+		self.assertEqual(_resolve_square_icon(payload, app_cfg), "/files/crm-square.png")
+
+		eff = resolve_app_effective_config("crm", global_payload={"enabled": True, "assets": {}}, app_row=app_cfg)
+		self.assertEqual(eff["effective"]["square_icon"], "/files/crm-square.png")
+		self.assertEqual(eff["effective"]["logo"], "/files/crm-horizontal.png")
+		self.assertEqual(eff["effective"]["dark_logo"], "/files/crm-dark.png")
+		self.assertEqual(eff["effective"]["compact_symbol"], "/files/crm-sym.png")
+		self.assertEqual(eff["effective"]["dark_compact_symbol"], "/files/crm-sym-dark.png")
+		self.assertEqual(eff["effective"]["favicon"], "/files/crm-fav.png")
+		self.assertEqual(eff["effective"]["pwa_icon"], "/files/crm-pwa.png")
+
+		# Profile validation + import + export roundtrip preserves ALL 7 per-app asset fields
+		png_sq = _png_bytes((10, 80, 200, 255))
+		png_h = _png_bytes((20, 90, 210, 255))
+		png_d = _png_bytes((30, 100, 220, 255))
+		png_s = _png_bytes((40, 110, 230, 255))
+		png_sd = _png_bytes((50, 120, 240, 255))
+		png_f = _png_bytes((60, 130, 250, 255))
+		png_p = _png_bytes((70, 140, 255, 255))
+
+		buf = io.BytesIO()
+		with zipfile.ZipFile(buf, "w") as zf:
+			zf.writestr("manifest.json", json.dumps({"schema_version": "1.0", "profile_id": "multi-variant"}))
+			zf.writestr("branding.json", json.dumps({"brand_name": "Acme"}))
+			zf.writestr("applications.json", json.dumps({
+				"crm": {
+					"is_active": 1,
+					"custom_title": "Acme CRM",
+					"custom_logo": "assets/h.png",
+					"custom_dark_logo": "assets/d.png",
+					"custom_square_icon": "assets/sq.png",
+					"custom_compact_symbol": "assets/s.png",
+					"custom_dark_compact_symbol": "assets/sd.png",
+					"custom_favicon": "assets/f.png",
+					"custom_pwa_icon": "assets/p.png",
+				}
+			}))
+			for nm, data in (
+				("assets/sq.png", png_sq),
+				("assets/h.png", png_h),
+				("assets/d.png", png_d),
+				("assets/s.png", png_s),
+				("assets/sd.png", png_sd),
+				("assets/f.png", png_f),
+				("assets/p.png", png_p),
+			):
+				zf.writestr(nm, data)
+
+		res = wl_profiles.validate_profile(buf.getvalue())
+		self.assertTrue(res["valid"], res["errors"])
+
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe", "crm"])
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				applied = wl_profiles.apply_profile(buf.getvalue(), preserve_overrides=False)
+				self.assertIn("crm", applied["updated_apps"])
+				crm = env.apps["crm"]
+				for fn in wl_profiles.ALLOWED_APP_ASSET_FIELDS:
+					self.assertTrue(str(getattr(crm, fn, "")).startswith("/files/wl-profiles/"), f"{fn} not applied")
+				# Export from site A and verify all 7 fields remain valid in exported archive
+				exp = wl_profiles.export_profile()
+				exp_res = wl_profiles.validate_profile(exp)
+				self.assertTrue(exp_res["valid"], exp_res["errors"])
+				with zipfile.ZipFile(io.BytesIO(exp), "r") as zf:
+					crm_exp = json.loads(zf.read("applications.json").decode("utf-8"))["crm"]
+				for fn in wl_profiles.ALLOWED_APP_ASSET_FIELDS:
+					self.assertTrue(str(crm_exp.get(fn, "")).startswith("assets/"), f"{fn} missing in export")
+
 
 if __name__ == "__main__":
 	unittest.main()

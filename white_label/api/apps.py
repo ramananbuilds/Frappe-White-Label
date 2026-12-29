@@ -61,8 +61,12 @@ def get_apps() -> list[dict]:
 					continue
 				if cfg.get("custom_title"):
 					entry["title"] = cfg["custom_title"]
-				custom_logo = safe_public_asset_url(cfg.get("custom_logo"))
-				entry["logo"] = custom_logo or square_icon
+				preferred_icon = (
+					safe_public_asset_url(cfg.get("custom_square_icon"))
+					or safe_public_asset_url(cfg.get("custom_compact_symbol"))
+					or safe_public_asset_url(cfg.get("custom_logo"))
+				)
+				entry["logo"] = preferred_icon or square_icon
 				if cfg.get("custom_home_route"):
 					entry["route"] = cfg["custom_home_route"]
 			else:
@@ -102,7 +106,9 @@ def diagnose() -> dict:
 		"App Branding Config",
 		fields=[
 			"app_name", "original_title", "is_active", "is_spa", "spa_route_prefix",
-			"custom_title", "custom_logo", "custom_favicon", "custom_home_route",
+			"custom_title", "custom_logo", "custom_dark_logo", "custom_square_icon",
+			"custom_compact_symbol", "custom_dark_compact_symbol", "custom_favicon",
+			"custom_pwa_icon", "custom_home_route",
 			"spa_hide_about_selectors", "spa_hide_help_selectors",
 			"spa_hide_onboarding_selectors", "spa_hide_extra_selectors",
 		],
@@ -148,18 +154,29 @@ def diagnose() -> dict:
 			"has_spa_adapter": bool(adapter.adapter_kind in ("spa", "hybrid") or row.get("spa_route_prefix")),
 			"manifest_url": effective["effective"].get("manifest_url"),
 			"effective_brand_name": effective["effective"].get("title"),
-			"effective_icon": effective["effective"].get("logo"),
+			"effective_icon": effective["effective"].get("square_icon"),
+			"effective_logo": effective["effective"].get("logo"),
+			"effective_dark_logo": effective["effective"].get("dark_logo"),
+			"effective_compact_symbol": effective["effective"].get("compact_symbol"),
 			"effective_favicon": effective["effective"].get("favicon"),
+			"effective_pwa_icon": effective["effective"].get("pwa_icon"),
 			"inherited_settings": effective["inherited_fields"],
 			"explicit_overrides": effective["explicit_overrides"],
 			"missing_assets": missing_assets,
 			"unsupported_capabilities": unsupported_caps,
 			"invalid_selectors": invalid_selectors,
 			"limitations": list(adapter.limitations),
-			"svg_custom_logo_under_files": bool(
-				row.get("custom_logo")
-				and str(row.get("custom_logo")).startswith("/files/")
-				and is_svg_url(row.get("custom_logo"))
+			"svg_custom_logo_under_files": any(
+				row.get(fn) and str(row.get(fn)).startswith("/files/") and is_svg_url(row.get(fn))
+				for fn in (
+					"custom_logo",
+					"custom_dark_logo",
+					"custom_square_icon",
+					"custom_compact_symbol",
+					"custom_dark_compact_symbol",
+					"custom_favicon",
+					"custom_pwa_icon",
+				)
 			),
 		})
 

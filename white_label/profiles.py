@@ -153,7 +153,15 @@ APP_BOOL_FIELDS = frozenset({
 	"spa_inject_bundle",
 })
 
-ALLOWED_APP_ASSET_FIELDS = frozenset({"custom_logo", "custom_favicon"})
+ALLOWED_APP_ASSET_FIELDS = frozenset({
+	"custom_logo",
+	"custom_dark_logo",
+	"custom_square_icon",
+	"custom_compact_symbol",
+	"custom_dark_compact_symbol",
+	"custom_favicon",
+	"custom_pwa_icon",
+})
 
 ALLOWED_APP_FIELDS = APP_BOOL_FIELDS | ALLOWED_APP_ASSET_FIELDS | frozenset({
 	"custom_title",

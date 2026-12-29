@@ -401,7 +401,12 @@ export function resolveDeskIconAppKey(img, config) {
 	for (const url of candidates) {
 		for (const [key, cfg] of Object.entries(apps)) {
 			if (!cfg || !cfg.is_active) continue;
+			if (cfg.custom_square_icon && url === cfg.custom_square_icon) return key;
+			if (cfg.custom_compact_symbol && url === cfg.custom_compact_symbol) return key;
+			if (cfg.custom_dark_compact_symbol && url === cfg.custom_dark_compact_symbol) return key;
+			if (cfg.custom_pwa_icon && url === cfg.custom_pwa_icon) return key;
 			if (cfg.custom_favicon && url === cfg.custom_favicon) return key;
+			if (cfg.custom_dark_logo && url === cfg.custom_dark_logo) return key;
 			if (cfg.custom_logo && url === cfg.custom_logo) return key;
 		}
 		const mapped = appKeyForSrc(url);

@@ -165,10 +165,45 @@ def resolve_app_effective_config(
 		(SOURCE_SITE_INHERITED, site_icon),
 		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
 	)
+	dark_logo, dark_logo_src = _resolve_chain(
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_dark_logo")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_dark_logo"))),
+		(SOURCE_SITE_INHERITED, safe_public_asset_url(assets.get("dark_logo")) or logo),
+		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
+	)
+	square_icon, square_src = _resolve_chain(
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_square_icon")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_square_icon"))),
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_compact_symbol")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_compact_symbol"))),
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_favicon")) if app_active else None),
+		(SOURCE_SITE_INHERITED, site_icon),
+		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
+	)
+	compact_symbol, compact_src = _resolve_chain(
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_compact_symbol")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_compact_symbol"))),
+		(SOURCE_SITE_INHERITED, square_icon),
+		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
+	)
+	dark_compact_symbol, dark_compact_src = _resolve_chain(
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_dark_compact_symbol")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_dark_compact_symbol"))),
+		(SOURCE_SITE_INHERITED, compact_symbol),
+		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
+	)
 	favicon, fav_src = _resolve_chain(
 		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_favicon")) if app_active else None),
 		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_favicon"))),
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_square_icon")) if app_active else None),
 		(SOURCE_SITE_INHERITED, site_fav),
+		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
+	)
+	pwa_icon, pwa_src = _resolve_chain(
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_pwa_icon")) if app_active else None),
+		(SOURCE_PROFILE_DEFAULT, safe_public_asset_url(prof.get("custom_pwa_icon"))),
+		(SOURCE_OVERRIDE, safe_public_asset_url(row.get("custom_square_icon")) if app_active else None),
+		(SOURCE_SITE_INHERITED, safe_public_asset_url(assets.get("pwa_icon")) or site_icon),
 		(SOURCE_FALLBACK, DEFAULT_FALLBACK_LOGO),
 	)
 	home_route, route_src = _resolve_chain(
@@ -182,7 +217,12 @@ def resolve_app_effective_config(
 	sources = {
 		"title": title_src,
 		"logo": logo_src,
+		"dark_logo": dark_logo_src,
+		"square_icon": square_src,
+		"compact_symbol": compact_src,
+		"dark_compact_symbol": dark_compact_src,
 		"favicon": fav_src,
+		"pwa_icon": pwa_src,
 		"home_route": route_src,
 		"manifest_url": manifest_src,
 	}
@@ -197,7 +237,12 @@ def resolve_app_effective_config(
 		"effective": {
 			"title": title,
 			"logo": logo,
+			"dark_logo": dark_logo,
+			"square_icon": square_icon,
+			"compact_symbol": compact_symbol,
+			"dark_compact_symbol": dark_compact_symbol,
 			"favicon": favicon,
+			"pwa_icon": pwa_icon,
 			"home_route": home_route,
 			"manifest_url": manifest_url,
 		},

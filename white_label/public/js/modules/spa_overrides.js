@@ -22,6 +22,7 @@ import {
 	resolveAppLogo,
 	resolveApprovedDocs,
 	resolveApprovedSupport,
+	resolveCompactSymbol,
 	resolveLogoForSrc,
 	resolveSquareIcon,
 	swapInlineBrandSvg,
@@ -170,8 +171,21 @@ export function scrubDashboardPromotions(root, config, appName) {
 	});
 }
 
+function isDarkModeActive() {
+	if (typeof document === "undefined") return false;
+	const root = document.documentElement;
+	if (!root) return false;
+	const theme = (root.getAttribute("data-theme") || root.getAttribute("data-theme-mode") || "").toLowerCase();
+	if (theme === "dark") return true;
+	return Boolean(root.classList && root.classList.contains("dark"));
+}
+
 function applySpaBrandLogos(config, appName, appCfg) {
-	const spaLogo = resolveSquareIcon(config, appName) || resolveAppLogo(config, appName) || FALLBACK_LOGO;
+	const dark = isDarkModeActive();
+	const spaIcon = resolveSquareIcon(config, appName) || FALLBACK_LOGO;
+	const spaHorizontal = resolveAppLogo(config, appName, { dark }) || spaIcon;
+	const spaCompact = resolveCompactSymbol(config, appName, { dark }) || spaIcon;
+	const spaLogo = spaIcon;
 	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
 	const spa = (appCfg && appCfg.spa) || {};
 
@@ -186,10 +200,12 @@ function applySpaBrandLogos(config, appName, appCfg) {
 				const tag = (el.tagName || "").toLowerCase();
 				if (tag === "img") {
 					const mapped = resolveLogoForSrc(config, el.getAttribute("src"));
-					const target = mapped || spaLogo;
+					const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+					const isWide = Boolean(rect && rect.width > 0 && rect.height > 0 && rect.width / rect.height >= 1.8);
+					const target = mapped || (isWide ? spaHorizontal : (el.closest && el.closest("aside, [class*='sidebar']") && el.width <= 40 ? spaCompact : spaLogo));
 					if (el.getAttribute("src") !== target) el.setAttribute("src", target);
 				} else if (tag === "svg" && isBrandLogoContainer(el, extraProt)) {
-					swapInlineBrandSvg(el, spaLogo, brandLabel);
+					swapInlineBrandSvg(el, spaCompact, brandLabel);
 				}
 			});
 		} catch (e) {
@@ -344,7 +360,11 @@ export function installSpaOverrides(config, spaPrefix) {
 	) {
 		document.title = title;
 	}
-	const favicon = (config.assets && config.assets.favicon) || appCfg.custom_favicon || appCfg.custom_logo || (config.assets && config.assets.logo);
+	const favicon =
+		(appCfg && appCfg.is_active && (appCfg.custom_favicon || appCfg.custom_square_icon || appCfg.custom_compact_symbol)) ||
+		(config.assets && (config.assets.favicon || config.assets.square_icon)) ||
+		(appCfg && appCfg.is_active && appCfg.custom_logo) ||
+		(config.assets && config.assets.logo);
 	if (favicon) {
 		document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']").forEach((l) => {
 			if (l.getAttribute("href") !== favicon) l.setAttribute("href", favicon);

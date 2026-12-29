@@ -18,7 +18,15 @@ class AppBrandingConfig(Document):
 		home_route = (getattr(self, "custom_home_route", None) or "").strip()
 		if home_route and not is_safe_asset_url(home_route, allow_external=False, allow_private=False):
 			frappe.throw(f"Invalid Custom Home Route: {home_route!r}. Use a site-relative path starting with '/'.")
-		for fname in ("custom_logo", "custom_favicon"):
+		for fname in (
+			"custom_logo",
+			"custom_dark_logo",
+			"custom_square_icon",
+			"custom_compact_symbol",
+			"custom_dark_compact_symbol",
+			"custom_favicon",
+			"custom_pwa_icon",
+		):
 			val = getattr(self, fname, None)
 			if not val:
 				continue
@@ -49,9 +57,19 @@ class AppBrandingConfig(Document):
 			from white_label.utils.image_optimize import get_optimized_asset_url
 
 			if self.custom_logo:
-				get_optimized_asset_url(self.custom_logo, kind="icon", generate=True)
+				get_optimized_asset_url(self.custom_logo, kind="logo", generate=True, square_pad=False)
+			if getattr(self, "custom_dark_logo", None):
+				get_optimized_asset_url(self.custom_dark_logo, kind="logo", generate=True, square_pad=False)
+			if getattr(self, "custom_square_icon", None):
+				get_optimized_asset_url(self.custom_square_icon, kind="icon", generate=True, square_pad=True)
+			if getattr(self, "custom_compact_symbol", None):
+				get_optimized_asset_url(self.custom_compact_symbol, kind="icon", generate=True, square_pad=True)
+			if getattr(self, "custom_dark_compact_symbol", None):
+				get_optimized_asset_url(self.custom_dark_compact_symbol, kind="icon", generate=True, square_pad=True)
 			if self.custom_favicon:
-				get_optimized_asset_url(self.custom_favicon, kind="favicon", generate=True)
+				get_optimized_asset_url(self.custom_favicon, kind="favicon", generate=True, square_pad=True)
+			if getattr(self, "custom_pwa_icon", None):
+				get_optimized_asset_url(self.custom_pwa_icon, kind="pwa_192", generate=True, square_pad=True)
 		except Exception:
 			pass
 
@@ -103,7 +121,12 @@ class AppBrandingConfig(Document):
 			"custom_publisher": self.custom_publisher or None,
 			"custom_description": self.custom_description or None,
 			"custom_logo": self.custom_logo or None,
+			"custom_dark_logo": getattr(self, "custom_dark_logo", None) or None,
+			"custom_square_icon": getattr(self, "custom_square_icon", None) or None,
+			"custom_compact_symbol": getattr(self, "custom_compact_symbol", None) or None,
+			"custom_dark_compact_symbol": getattr(self, "custom_dark_compact_symbol", None) or None,
 			"custom_favicon": self.custom_favicon or None,
+			"custom_pwa_icon": getattr(self, "custom_pwa_icon", None) or None,
 			"custom_home_route": self.custom_home_route or None,
 			"hide_about": bool(self.hide_about),
 			"hide_help": bool(self.hide_help),

@@ -384,6 +384,8 @@ def _rewrite_wiki_page_favicon(response, config: dict) -> None:
 	app_cfg = (config.get("apps") or {}).get("wiki") or {}
 	favicon = (
 		safe_public_asset_url(app_cfg.get("custom_favicon"))
+		or safe_public_asset_url(app_cfg.get("custom_square_icon"))
+		or safe_public_asset_url(app_cfg.get("custom_compact_symbol"))
 		or safe_public_asset_url(assets.get("favicon"))
 		or safe_public_asset_url(assets.get("square_icon"))
 		or DEFAULT_FALLBACK_LOGO
@@ -408,6 +410,8 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	assets = config.get("assets") or {}
 	favicon = (
 		safe_public_asset_url(app_cfg.get("custom_favicon"))
+		or safe_public_asset_url(app_cfg.get("custom_square_icon"))
+		or safe_public_asset_url(app_cfg.get("custom_compact_symbol"))
 		or safe_public_asset_url(assets.get("favicon"))
 		or safe_public_asset_url(assets.get("square_icon"))
 		or safe_public_asset_url(app_cfg.get("custom_logo"))

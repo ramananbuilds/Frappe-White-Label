@@ -2,7 +2,15 @@ frappe.ui.form.on("App Branding Config", {
 	refresh(frm) {
 		if (!frappe.user.has_role("System Manager")) return;
 		const warns = [];
-		for (const field of ["custom_logo", "custom_favicon"]) {
+		for (const field of [
+			"custom_logo",
+			"custom_dark_logo",
+			"custom_square_icon",
+			"custom_compact_symbol",
+			"custom_dark_compact_symbol",
+			"custom_favicon",
+			"custom_pwa_icon",
+		]) {
 			const v = String(frm.doc[field] || "").trim().toLowerCase();
 			if (v.startsWith("/private/")) {
 				warns.push(`${field} uses /private/`);
