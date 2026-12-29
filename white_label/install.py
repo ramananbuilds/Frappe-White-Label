@@ -9,7 +9,7 @@ from white_label.boot import clear_cache
 def _default_text_replacements(brand_name: str | None) -> list[dict]:
 	"""Customer-agnostic default text replacement rules.
 
-	Never hardcodes any specific company/tenant name (such as BizSmith) and
+	Never hardcodes any specific company/tenant name and
 	never replaces vendor domains with empty strings.
 	"""
 	brand = (brand_name or "").strip()

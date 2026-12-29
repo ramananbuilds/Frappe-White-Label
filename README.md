@@ -8,8 +8,8 @@ Builder, Mail, Meet, LMS).
 Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
 Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-> **Current release:** `v0.2.0` (PEP 440 Python package version: `0.2.0`).
-> Verified on CI and staging for both **Frappe `version-15`** and **Frappe `version-16`**.
+> **Current release candidate:** `v0.3.0-rc.1` (PEP 440 Python package version: `0.3.0rc1`; last stable: `v0.2.0`).
+> Core Frappe `version-15` and `version-16` support is retained; optional apps are discovered per site without modifying upstream source.
 
 ## Features
 
@@ -42,6 +42,11 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
   intended outgoing body parts. Text, HTML, binary, inline (`Content-ID`),
   named, embedded (`message/rfc822`), and `multipart/signed`/`encrypted`/`report`
   attachments are preserved byte-for-byte.
+- **Modular multi-app adapter registry:** Site-scoped Python (`white_label/adapters/`) and JavaScript (`white_label/public/js/adapters/`) adapters cover Frappe, ERPNext, HRMS, CRM, Helpdesk, Insights, Raven, LMS, Lending, Wiki, and Telephony, with a generic fallback and declarative `white_label_adapters` hook for third-party apps.
+- **Automatic per-site discovery & inheritance:** Reconciles installed apps via Frappe lifecycle hooks (`after_app_install`, `after_app_uninstall`, `after_migrate`) with explicit field provenance (`unconfigured`, `default`, `profile`, `override`, `disabled`, `cleared`) so explicit administrator choices and `0`/disabled values are never overwritten.
+- **Portable branding profiles & rollback:** Export/validate/preview/apply/rollback self-contained ZIP branding profiles directly inside **White Label Settings** (SHA-256 asset deduplication, MIME/dimension validation, path-traversal hardening, pending defaults for not-yet-installed apps, and safe rollback that preserves subsequent administrator edits and externally referenced files).
+- **Customer content protection:** Adapters declare `protected_selectors` enforced across text replacement, logo replacement, mutation observers, and SPA navigation so chat messages, course content, SQL queries, certificates, emails, and financial documents remain untouched.
+- **Explicit per-app PWA manifests:** Serves `/wl-manifest-<app>.json` for installed, enabled apps and returns HTTP `404` for uninstalled apps.
 - **Diagnostics API:** `white_label.api.apps.diagnose()` (System Manager
   only) reports SPA adapter coverage, `disabled_spa_apps`, OTP issuer status,
   and `/files/*.svg` warnings.
@@ -58,6 +63,11 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
 | Frappe Helpdesk | `v16` | Verified (setup, telemetry consent & tickets) |
 | Frappe Wiki | `v3.7.0` (`/wiki-app` + `/docs/*`) | Verified (favicon, sidebar icon, untouched demo page) |
 | Frappe Telephony | `v0.0.1` | Verified via integrated CRM Call Logs |
+| Frappe Insights | `v3.52.2` | Adapter + staged verification (`version-16`) |
+| Raven | `v3.3.0` | Adapter + staged verification (`version-16`, React 19/Vite 8) |
+| Frappe Learning (LMS) | `v16.8.0` (requires `frappe/payments`) | Adapter + staged verification (`version-16`) |
+| Frappe Lending | `v16.8.7` (requires `erpnext`) | Adapter + staged verification (`version-16`) |
+| Frappe Payments | `v16.0.2` (LMS dependency) | Supporting dependency |
 | Redis | `7-alpine` | CI verified |
 
 ## Installation

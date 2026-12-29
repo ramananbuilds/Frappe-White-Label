@@ -72,7 +72,7 @@ def _short_name(brand: str, limit: int = 12) -> str:
 	brand = (brand or "").strip()
 	if len(brand) <= limit:
 		return brand
-	# Prefer cutting at a word boundary rather than leaving awkward fragments like "BizSmith Alp".
+	# Prefer cutting at a word boundary rather than leaving awkward fragments like "Acme Enterpr".
 	cut = brand[:limit]
 	if " " in cut and brand[limit:limit + 1] not in ("", " "):
 		word_cut = cut.rsplit(" ", 1)[0].strip()

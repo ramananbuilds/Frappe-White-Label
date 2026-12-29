@@ -325,6 +325,99 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 			resp = renderer.render()
 			self.assertEqual(resp.status_code, 404)
 
+	def test_rollback_preserves_subsequent_admin_edits_and_reports_failures(self):
+		from contextlib import ExitStack
+
+		png = _png_bytes((20, 100, 180, 255))
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe", "crm"], wls_kwargs={"brand_name": "BeforeBrand", "primary_color": "#000000"})
+			buf = io.BytesIO()
+			with zipfile.ZipFile(buf, "w") as zf:
+				zf.writestr("manifest.json", json.dumps({"schema_version": "1.0", "profile_id": "rb-edge"}))
+				zf.writestr("branding.json", json.dumps({"brand_name": "ProfileBrand", "primary_color": "#111111", "global_logo": "assets/logo.png"}))
+				zf.writestr("applications.json", json.dumps({"crm": {"is_active": 1, "custom_title": "Profile CRM"}}))
+				zf.writestr("assets/logo.png", png)
+
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				res = wl_profiles.apply_profile(buf.getvalue(), preserve_overrides=False)
+				self.assertTrue(res["applied"])
+				imported_logo = env.wls.global_logo
+				self.assertTrue(imported_logo.startswith("/files/wl-profiles/"))
+
+				# Admin subsequently modifies `brand_name` AND keeps `imported_logo` referenced!
+				env.wls.brand_name = "AdminChangedAfter"
+				rb = wl_profiles.rollback_profile()
+				self.assertTrue(rb["restored"])
+				self.assertEqual(rb["errors"], [])
+				self.assertIn("brand_name", rb["preserved_admin_edits"]["global"])
+				self.assertEqual(env.wls.brand_name, "AdminChangedAfter")
+				# Unchanged applied field `primary_color` IS rolled back!
+				self.assertEqual(env.wls.primary_color, "#000000")
+				# Newly created `crm` row deleted!
+				self.assertIn("crm", rb["deleted_apps"])
+				self.assertNotIn("crm", env.apps)
+
+	def test_rollback_surfaces_errors_and_does_not_claim_success(self):
+		from contextlib import ExitStack
+
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe"])
+			env.defaults[wl_profiles.ROLLBACK_KEY] = json.dumps({
+				"branding": {"brand_name": "Old"},
+				"applications": {},
+				"created_apps": [],
+				"pending": {},
+				"meta": {"global": {}, "apps": {}},
+				"created_files": [],
+			})
+
+			def fail_get_doc(dt, name=None):
+				raise RuntimeError("simulated DB failure")
+
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				with mock.patch.object(frappe, "get_doc", side_effect=fail_get_doc):
+					rb = wl_profiles.rollback_profile()
+				self.assertFalse(rb["restored"])
+				self.assertTrue(any("simulated DB failure" in e for e in rb["errors"]))
+				# Snapshot preserved for operator retry!
+				self.assertTrue(bool(env.defaults.get(wl_profiles.ROLLBACK_KEY)))
+
+	def test_apply_failure_during_asset_write_cleans_up_earlier_file(self):
+		from contextlib import ExitStack
+
+		png1 = _png_bytes((1, 2, 3, 255))
+		png2 = _png_bytes((4, 5, 6, 255))
+		buf = io.BytesIO()
+		with zipfile.ZipFile(buf, "w") as zf:
+			zf.writestr("manifest.json", json.dumps({"schema_version": "1.0", "profile_id": "fail-mid-asset"}))
+			zf.writestr("branding.json", json.dumps({"global_logo": "assets/a.png", "navbar_logo": "assets/b.png"}))
+			zf.writestr("applications.json", json.dumps({}))
+			zf.writestr("assets/a.png", png1)
+			zf.writestr("assets/b.png", png2)
+
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe"])
+			calls = {"n": 0}
+			orig_persist = wl_profiles._persist_asset_bytes
+
+			def flaky_persist(rel_path, data):
+				calls["n"] += 1
+				if calls["n"] == 2:
+					raise OSError("disk full simulated")
+				return orig_persist(rel_path, data)
+
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				with mock.patch.object(wl_profiles, "_persist_asset_bytes", side_effect=flaky_persist):
+					with self.assertRaises(RuntimeError) as ctx:
+						wl_profiles.apply_profile(buf.getvalue(), preserve_overrides=True)
+				self.assertIn("disk full simulated", str(ctx.exception))
+				prof_dir = os.path.join(tmp, "public", "files", "wl-profiles")
+				leftovers = os.listdir(prof_dir) if os.path.isdir(prof_dir) else []
+				self.assertEqual(leftovers, [], f"Orphaned asset left after mid-apply failure: {leftovers}")
+
 		# Regression: when Frappe website_route_rules rewrites `self.path` to "manifest",
 		# `_app_from_path` MUST inspect `frappe.local.request.path` so per-app manifests
 		# neither silently fall back to the root Desk manifest nor return 200 for uninstalled apps.

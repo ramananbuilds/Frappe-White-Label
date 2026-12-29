@@ -8,6 +8,54 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.0-rc.1] - 2026-12-29 (Prerelease)
+
+Modular multi-application white-labelling release candidate supporting all major
+Frappe ecosystem applications through declarative zero-import adapters, automatic
+lifecycle discovery, explicit branding inheritance, and hardened portable profiles.
+
+### Added
+
+- **Modular Python & JS adapter registry (`white_label/adapters/`, `white_label/public/js/adapters/`):**
+  Dedicated declarative adapters for `frappe`, `erpnext`, `hrms`, `crm`, `helpdesk`,
+  `insights`, `raven`, `lms`, `lending`, `wiki`, and `telephony`, plus safe `generic`
+  fallback and declarative `white_label_adapters` hook extension (no executable code).
+- **Automatic site-scoped app discovery (`white_label/discovery.py`):**
+  Reconciles `App Branding Config` on `after_app_install` and `after_app_uninstall`,
+  applying saved pending profile defaults to newly installed/blank fields without
+  overwriting explicit overrides or disabled (`0`) flags.
+- **Explicit override provenance (`white_label/inheritance.py`):**
+  Tracks `wl:branding_field_meta` states (`unconfigured`, `default`, `profile`,
+  `override`, `disabled`, `cleared`) so explicit `0` and `""` survive profile upgrades.
+- **Hardened portable branding profiles (`white_label/profiles.py`, `white_label/api/profiles.py`):**
+  Self-contained deterministic ZIP export/import/validate/preview/apply/rollback
+  with SHA-256 deduplication, magic-byte & dimension checks, duplicate/traversal/symlink
+  rejection, unreferenced-file cleanup, subsequent-admin-edit preservation, and full
+  `Branding Profiles` UI inside `White Label Settings`.
+- **Per-app PWA manifests (`white_label/www/manifest.py`):**
+  Explicit `/wl-manifest-<app>.json` routes for `crm`, `helpdesk`, `hrms`, `wiki`,
+  `insights`, `raven` (preserving `share_target`), and `lms`, returning HTTP `404`
+  for uninstalled applications.
+
+### Fixed
+
+- Resolved `email.py` early-exit guard missing `"powered by"` promotional footers.
+- Fixed `profiles.py` forbidden-key regex false-positive on `description` and
+  hardened rollback against mid-apply asset failure, suppressed exceptions, and
+  overwriting subsequent administrator edits.
+- Fixed `manifest.py` `_app_from_path()` reading `frappe.local.request.path` after
+  Frappe `website_route_rules` rewrites `self.path` to `"manifest"`.
+- Fixed Ruff `E402` import ordering in `white_label/utils/assets.py`.
+- Enforced `isProtectedElement()` across all JS override consumers (protecting
+  Insights SQL/CodeMirror editors, Raven chat/TipTap messages, LMS lessons &
+  certificates, and Lending loan/audit DocTypes).
+
+### Tests
+
+- Added `white_label/tests/test_white_label_v030.py` and
+  `white_label/tests/test_white_label_stage3a1.py` (`124/124` standalone Python,
+  `128/128` real Frappe `v16.68.0` Bench tests, Ruff clean, JS regression `ALL PASSED`).
+
 ## [0.2.0] - 2026-12-29
 
 First stable `0.2.0` release of the maintained multi-tenant Frappe v15 & v16

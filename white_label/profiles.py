@@ -951,7 +951,21 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 	updated_global: list[str] = []
 	updated_apps: list[str] = []
 
-	# Persist assets & capture exact snapshot BEFORE mutating DB docs
+	# Capture exact pre-mutation DB snapshot BEFORE persisting any files or mutating docs
+	snapshot = {
+		"branding": cur_global,
+		"applications": cur_apps,
+		"created_apps": [],
+		"applied_global": {},
+		"applied_apps": {},
+		"applied_pending": {},
+		"pending": prev_pending,
+		"meta": prev_meta,
+		"created_files": created_files,
+	}
+	frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
+
+	# Persist assets & apply DB changes; rollback cleanly on ANY failure without swallowing errors
 	try:
 		url_map: dict[str, str] = {}
 		for rel, raw in sorted(assets.items()):
@@ -959,17 +973,8 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 			url_map[rel] = url
 			if created_path:
 				created_files.append(created_path)
-
-		# Save complete snapshot BEFORE any DB mutation
-		snapshot = {
-			"branding": cur_global,
-			"applications": cur_apps,
-			"created_apps": [],
-			"pending": prev_pending,
-			"meta": prev_meta,
-			"created_files": created_files,
-		}
-		frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
+				snapshot["created_files"] = created_files
+				frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
 
 		new_meta = {
 			"global": dict(prev_meta.get("global") or {}),
@@ -983,7 +988,9 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 				val = diff["to"]
 				if isinstance(val, str) and val in url_map:
 					val = url_map[val]
-				setattr(wls, field, int(bool(val)) if field in GLOBAL_BOOL_FIELDS else val)
+				final_val = int(bool(val)) if field in GLOBAL_BOOL_FIELDS else val
+				setattr(wls, field, final_val)
+				snapshot["applied_global"][field] = final_val
 				set_field_state(new_meta, "global", field, STATE_PROFILE)
 				updated_global.append(field)
 			wls.save(ignore_permissions=True)
@@ -996,15 +1003,19 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 				doc = frappe.new_doc("App Branding Config")
 				doc.app_name = app_name
 			doc._wl_profile_apply = True
+			snapshot["applied_apps"][app_name] = {}
 			for field, diff in diff_map.items():
 				val = diff["to"]
 				if isinstance(val, str) and val in url_map:
 					val = url_map[val]
-				setattr(doc, field, int(bool(val)) if field in APP_BOOL_FIELDS else val)
+				final_val = int(bool(val)) if field in APP_BOOL_FIELDS else val
+				setattr(doc, field, final_val)
+				snapshot["applied_apps"][app_name][field] = final_val
 				set_field_state(new_meta, "app", field, STATE_PROFILE, app_name=app_name)
 			if not exists:
 				doc.insert(ignore_permissions=True)
 				created_apps.append(app_name)
+				snapshot["created_apps"] = created_apps
 			else:
 				doc.save(ignore_permissions=True)
 			updated_apps.append(app_name)
@@ -1016,11 +1027,11 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 				for k, v in cfg.items()
 			}
 			new_pending[app_name] = resolved
+			snapshot["applied_pending"][app_name] = resolved
 		set_pending_profile_defaults(new_pending)
 		set_field_meta(new_meta)
 
-		# Record created_apps in snapshot for complete deletion on rollback
-		snapshot["created_apps"] = created_apps
+		# Persist complete snapshot (including applied_* values for admin-edit preservation on rollback)
 		frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
 		clear_cache()
 
@@ -1041,80 +1052,182 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 			"has_rollback": True,
 		}
 	except Exception as exc:
-		# Attempt automatic rollback of partial state; do NOT swallow original error.
+		rollback_err = None
 		try:
 			snapshot["created_apps"] = created_apps
+			snapshot["created_files"] = created_files
 			frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
-			rollback_profile()
-		except Exception:
-			pass
+			rollback_res = rollback_profile()
+			if not rollback_res.get("restored"):
+				rollback_err = f"rollback returned restored=False: {rollback_res}"
+		except Exception as rb_exc:
+			rollback_err = str(rb_exc)
+		if rollback_err:
+			raise RuntimeError(f"Profile apply failed ({exc}); rollback ALSO reported an error ({rollback_err})") from exc
 		raise RuntimeError(f"Profile apply failed and was rolled back: {exc}") from exc
+
+
+def _collect_external_file_refs() -> set[str]:
+	"""Return any `/files/wl-profiles/...` URLs referenced by Frappe `File` records or other docs."""
+	import frappe
+
+	refs: set[str] = set()
+	try:
+		rows = frappe.get_all(
+			"File",
+			filters={"file_url": ["like", "/files/wl-profiles/%"]},
+			pluck="file_url",
+		)
+		for url in rows or []:
+			if isinstance(url, str) and url.strip():
+				refs.add(url.strip())
+	except Exception:
+		pass
+	return refs
 
 
 def rollback_profile() -> dict:
 	"""Restore global settings, existing app rows, delete created app rows, restore pending/meta,
-	and remove newly introduced profile files that are no longer referenced."""
+	preserve any subsequent administrator modifications, and remove newly introduced profile files
+	ONLY when unreferenced everywhere."""
 	import frappe
 
 	from white_label.boot import clear_cache
-	from white_label.discovery import set_pending_profile_defaults
+	from white_label.discovery import get_pending_profile_defaults, set_pending_profile_defaults
 
 	raw = frappe.db.get_default(ROLLBACK_KEY)
 	if not raw:
 		return {"restored": False, "reason": "No rollback snapshot available."}
-	# Do NOT suppress corrupted snapshot errors!
 	snap = json.loads(raw) if isinstance(raw, str) else raw
 	if not isinstance(snap, dict):
 		raise ValueError("Corrupt rollback snapshot: expected JSON object.")
 
-	# 1. Restore global settings
-	wls = frappe.get_doc("White Label Settings")
-	wls._wl_profile_apply = True
-	prev_branding = snap.get("branding") or {}
-	for field in ALLOWED_GLOBAL_FIELDS:
-		if field in prev_branding:
-			setattr(wls, field, prev_branding[field])
-		elif getattr(wls, field, None) not in (None, ""):
-			setattr(wls, field, 0 if field in GLOBAL_BOOL_FIELDS else None)
-	wls.save(ignore_permissions=True)
+	errors: list[str] = []
+	preserved_admin_edits: dict[str, list[str]] = {"global": [], "apps": {}}
 
-	# 2. Delete newly created App Branding Config rows
+	# 1. Restore global settings (preserving any field modified by admin AFTER apply!)
+	applied_global = snap.get("applied_global") or {}
+	prev_branding = snap.get("branding") or {}
+	try:
+		wls = frappe.get_doc("White Label Settings")
+		wls._wl_profile_apply = True
+		for field in ALLOWED_GLOBAL_FIELDS:
+			if applied_global:
+				if field not in applied_global:
+					continue
+				cur_val = getattr(wls, field, None)
+				applied_val = applied_global[field]
+				if field in GLOBAL_BOOL_FIELDS:
+					if int(bool(cur_val)) != int(bool(applied_val)):
+						preserved_admin_edits["global"].append(field)
+						continue
+				elif cur_val != applied_val:
+					preserved_admin_edits["global"].append(field)
+					continue
+			if field in prev_branding:
+				setattr(wls, field, prev_branding[field])
+			elif getattr(wls, field, None) not in (None, ""):
+				setattr(wls, field, 0 if field in GLOBAL_BOOL_FIELDS else None)
+		wls.save(ignore_permissions=True)
+	except Exception as exc:
+		errors.append(f"global_restore_failed: {exc}")
+
+	# 2. Delete newly created App Branding Config rows (unless admin edited them after apply)
+	applied_apps = snap.get("applied_apps") or {}
 	deleted_apps: list[str] = []
 	for app_name in snap.get("created_apps") or []:
-		if frappe.db.exists("App Branding Config", app_name):
+		try:
+			if not frappe.db.exists("App Branding Config", app_name):
+				continue
+			if applied_apps.get(app_name):
+				doc = frappe.get_doc("App Branding Config", app_name)
+				admin_changed = False
+				for field, applied_val in applied_apps[app_name].items():
+					cur_val = getattr(doc, field, None)
+					if field in APP_BOOL_FIELDS:
+						if int(bool(cur_val)) != int(bool(applied_val)):
+							admin_changed = True
+							break
+					elif cur_val != applied_val:
+						admin_changed = True
+						break
+				if admin_changed:
+					preserved_admin_edits["apps"][app_name] = ["<row-preserved-after-admin-edit>"]
+					continue
 			frappe.delete_doc("App Branding Config", app_name, ignore_permissions=True)
 			deleted_apps.append(app_name)
+		except Exception as exc:
+			errors.append(f"delete_app_{app_name}_failed: {exc}")
 
-	# 3. Restore previously existing App Branding Config rows
+	# 3. Restore previously existing App Branding Config rows (preserving subsequent admin edits)
 	restored_apps: list[str] = []
 	prev_apps = snap.get("applications") or {}
 	for app_name, prev_cfg in prev_apps.items():
-		if not frappe.db.exists("App Branding Config", app_name):
-			continue
-		doc = frappe.get_doc("App Branding Config", app_name)
-		doc._wl_profile_apply = True
-		for field in ALLOWED_APP_FIELDS:
-			if field in prev_cfg:
-				setattr(doc, field, prev_cfg[field])
-			elif getattr(doc, field, None) not in (None, ""):
-				setattr(doc, field, 0 if field in APP_BOOL_FIELDS else None)
-		doc.save(ignore_permissions=True)
-		restored_apps.append(app_name)
+		try:
+			if not frappe.db.exists("App Branding Config", app_name):
+				continue
+			doc = frappe.get_doc("App Branding Config", app_name)
+			doc._wl_profile_apply = True
+			app_applied = applied_apps.get(app_name) or {}
+			for field in ALLOWED_APP_FIELDS:
+				if applied_apps:
+					if field not in app_applied:
+						continue
+					cur_val = getattr(doc, field, None)
+					if field in APP_BOOL_FIELDS:
+						if int(bool(cur_val)) != int(bool(app_applied[field])):
+							preserved_admin_edits["apps"].setdefault(app_name, []).append(field)
+							continue
+					elif cur_val != app_applied[field]:
+						preserved_admin_edits["apps"].setdefault(app_name, []).append(field)
+						continue
+				if field in prev_cfg:
+					setattr(doc, field, prev_cfg[field])
+				elif getattr(doc, field, None) not in (None, ""):
+					setattr(doc, field, 0 if field in APP_BOOL_FIELDS else None)
+			doc.save(ignore_permissions=True)
+			restored_apps.append(app_name)
+		except Exception as exc:
+			errors.append(f"restore_app_{app_name}_failed: {exc}")
 
 	# 4. Restore pending defaults & provenance metadata
 	prev_pending = snap.get("pending") or {}
-	set_pending_profile_defaults(prev_pending)
-	set_field_meta(snap.get("meta") or {"global": {}, "apps": {}})
+	try:
+		cur_pending = get_pending_profile_defaults()
+		applied_pending = snap.get("applied_pending") or {}
+		if applied_pending:
+			merged_pending = dict(prev_pending)
+			for app_name, cur_cfg in cur_pending.items():
+				if app_name in applied_pending and cur_cfg != applied_pending[app_name]:
+					merged_pending[app_name] = cur_cfg
+			set_pending_profile_defaults(merged_pending)
+		else:
+			set_pending_profile_defaults(prev_pending)
+		set_field_meta(snap.get("meta") or {"global": {}, "apps": {}})
+	except Exception as exc:
+		errors.append(f"pending_meta_restore_failed: {exc}")
 
-	# 5. Remove newly created profile asset files ONLY if unreferenced anywhere
-	active_refs = _collect_all_referenced_urls(prev_branding, prev_apps, prev_pending)
+	# 5. Remove newly created profile asset files ONLY if unreferenced across ALL live state & File DocTypes
+	cur_global_now, cur_apps_now = _extract_current_state()
+	try:
+		cur_pending_now = get_pending_profile_defaults()
+	except Exception:
+		cur_pending_now = prev_pending
+	active_refs = (
+		_collect_all_referenced_urls(cur_global_now, cur_apps_now, cur_pending_now)
+		| _collect_all_referenced_urls(prev_branding, prev_apps, prev_pending)
+		| _collect_external_file_refs()
+	)
 	removed_files = _cleanup_unreferenced_files(snap.get("created_files") or [], active_refs)
 
-	frappe.db.set_default(ROLLBACK_KEY, "")
+	if not errors:
+		frappe.db.set_default(ROLLBACK_KEY, "")
 	clear_cache()
 	return {
-		"restored": True,
+		"restored": len(errors) == 0,
+		"errors": errors,
 		"restored_apps": sorted(restored_apps),
 		"deleted_apps": sorted(deleted_apps),
 		"removed_files": sorted(removed_files),
+		"preserved_admin_edits": preserved_admin_edits,
 	}
