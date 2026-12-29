@@ -325,6 +325,24 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 			resp = renderer.render()
 			self.assertEqual(resp.status_code, 404)
 
+		# Regression: when Frappe website_route_rules rewrites `self.path` to "manifest",
+		# `_app_from_path` MUST inspect `frappe.local.request.path` so per-app manifests
+		# neither silently fall back to the root Desk manifest nor return 200 for uninstalled apps.
+		from types import SimpleNamespace
+
+		prev_req = getattr(frappe.local, "request", None)
+		frappe.local.request = SimpleNamespace(path="/wl-manifest-raven.json")
+		try:
+			with mock.patch.object(frappe, "get_installed_apps", return_value=["frappe", "erpnext"]):
+				rewritten_renderer = wl_manifest.ManifestPageRenderer(path="manifest")
+				resp2 = rewritten_renderer.render()
+				self.assertEqual(resp2.status_code, 404)
+		finally:
+			if prev_req is None:
+				delattr(frappe.local, "request")
+			else:
+				frappe.local.request = prev_req
+
 
 if __name__ == "__main__":
 	unittest.main()

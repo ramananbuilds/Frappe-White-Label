@@ -43,11 +43,22 @@ _MANIFEST_PATHS = frozenset(
 
 
 def _app_from_path(path: str | None) -> str | None:
-	p = (path or "").strip("/").lower()
-	if p.startswith("wl-manifest-") and p.endswith(".json"):
-		app = p[len("wl-manifest-"):-len(".json")]
-		if app in _APP_MANIFEST_DEFAULTS:
-			return app
+	candidates = []
+	if path:
+		candidates.append(path)
+	try:
+		req = getattr(frappe.local, "request", None)
+		req_path = getattr(req, "path", None)
+		if isinstance(req_path, str) and req_path:
+			candidates.insert(0, req_path)
+	except Exception:
+		pass
+	for cand in candidates:
+		p = cand.strip("/").lower()
+		if p.startswith("wl-manifest-") and p.endswith(".json"):
+			app = p[len("wl-manifest-"):-len(".json")]
+			if app in _APP_MANIFEST_DEFAULTS:
+				return app
 	try:
 		req_app = (getattr(frappe.local, "form_dict", None) or {}).get("app")
 		if isinstance(req_app, str) and req_app.strip().lower() in _APP_MANIFEST_DEFAULTS:
