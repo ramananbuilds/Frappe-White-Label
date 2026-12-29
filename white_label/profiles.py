@@ -33,8 +33,11 @@ from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 
 from white_label.inheritance import (
+	PROTECTED_STATES,
 	STATE_PROFILE,
+	STATE_UNCONFIGURED,
 	get_field_meta,
+	get_field_state,
 	is_protected_override,
 	set_field_meta,
 	set_field_state,
@@ -784,9 +787,35 @@ def _plan_changes(
 					continue
 			elif cur_val == val:
 				continue
-			if app_name in cur_apps and preserve_overrides and is_protected_override(field_meta, "app", field, cur_val, app_name=app_name):
-				kept.append(field)
-				continue
+			if app_name in cur_apps and preserve_overrides:
+				is_untouched_stub_activation = (
+					field == "is_active"
+					and int(bool(cur_val)) == 0
+					and get_field_state(field_meta, "app", "is_active", app_name=app_name) == STATE_UNCONFIGURED
+					and not any(
+						st in PROTECTED_STATES
+						for st in ((field_meta.get("apps") or {}).get(app_name) or {}).values()
+					)
+					and not any(
+						cur_cfg.get(k) not in (None, "")
+						for k in (
+							"custom_title",
+							"custom_publisher",
+							"custom_description",
+							"custom_logo",
+							"custom_dark_logo",
+							"custom_square_icon",
+							"custom_compact_symbol",
+							"custom_dark_compact_symbol",
+							"custom_favicon",
+							"custom_pwa_icon",
+							"custom_home_route",
+						)
+					)
+				)
+				if not is_untouched_stub_activation and is_protected_override(field_meta, "app", field, cur_val, app_name=app_name):
+					kept.append(field)
+					continue
 			diff[field] = {"from": cur_val, "to": val}
 		if diff:
 			app_changes[app_name] = diff

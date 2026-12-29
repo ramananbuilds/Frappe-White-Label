@@ -20,6 +20,7 @@ import frappe
 from white_label.adapters.registry import get_adapter
 from white_label.boot import clear_cache
 from white_label.inheritance import (
+	STATE_DEFAULT,
 	STATE_PROFILE,
 	get_field_meta,
 	is_protected_override,
@@ -263,6 +264,9 @@ def reconcile_site_apps(*, trigger: str = "manual", target_app: str | None = Non
 						applied_pending.append(app)
 						meta_dirty = True
 				doc.insert(ignore_permissions=True)
+				if "is_active" not in ((field_meta.get("apps") or {}).get(app.lower()) or {}):
+					set_field_state(field_meta, "app", "is_active", STATE_DEFAULT, app_name=app.lower())
+					meta_dirty = True
 				created.append(app)
 			else:
 				row = frappe.get_doc("App Branding Config", existing[app])

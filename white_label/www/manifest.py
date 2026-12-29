@@ -104,15 +104,17 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 			base_brand = (getattr(s, "product_name", None) or s.brand_name or "").strip() or DEFAULT_BRAND_NAME or "App"
 			app_custom_title = ""
 			app_icon_override = None
+			app_favicon_override = None
 			if app_name:
 				try:
 					app_cfg = frappe.get_cached_doc("App Branding Config", app_name)
 					if getattr(app_cfg, "is_active", 0):
 						app_custom_title = (getattr(app_cfg, "custom_title", None) or "").strip()
+						app_favicon_override = safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
 						app_icon_override = (
 							safe_public_asset_url(getattr(app_cfg, "custom_pwa_icon", None))
 							or safe_public_asset_url(getattr(app_cfg, "custom_square_icon", None))
-							or safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
+							or app_favicon_override
 							or safe_public_asset_url(getattr(app_cfg, "custom_compact_symbol", None))
 							or safe_public_asset_url(getattr(app_cfg, "custom_logo", None))
 						)
@@ -120,7 +122,7 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 					pass
 			brand = app_custom_title or (f"{base_brand} {app_meta['label']}" if app_meta else base_brand)
 			logo = safe_public_asset_url(s.global_logo, fallback=DEFAULT_FALLBACK_LOGO) or DEFAULT_FALLBACK_LOGO
-			favicon = safe_public_asset_url(s.global_favicon, fallback=logo) or logo
+			favicon = app_favicon_override or safe_public_asset_url(s.global_favicon, fallback=logo) or logo
 			icon_src = (
 				app_icon_override
 				or safe_public_asset_url(getattr(s, "pwa_icon", None))

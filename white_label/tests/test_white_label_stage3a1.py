@@ -555,6 +555,71 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 				self.assertEqual(rb["removed_files"], [])
 				self.assertTrue(os.path.isfile(asset_path))
 
+	def test_auto_discovered_inactive_stub_activates_on_profile_apply_while_explicit_disable_preserved(self):
+		"""Auto-discovered empty `is_active=0` stubs MUST activate on `apply_profile(preserve_overrides=True)`."""
+		from contextlib import ExitStack
+
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe", "erpnext", "crm", "helpdesk"])
+			# Simulate legacy untouched auto-discovered stub (no field meta, no custom fields)
+			env.add_app_doc("crm", is_active=0, original_title="CRM")
+			# Simulate explicit admin opt-out (STATE_DISABLED recorded in field meta)
+			env.add_app_doc("helpdesk", is_active=0, original_title="Helpdesk")
+			env.defaults[wl_inheritance.FIELD_META_KEY] = json.dumps({
+				"global": {},
+				"apps": {"helpdesk": {"is_active": wl_inheritance.STATE_DISABLED}},
+			})
+			incoming = {
+				"manifest": {"schema_version": "1.0", "profile_id": "activate-test"},
+				"branding": {"brand_name": "AcmeSuite"},
+				"applications": {
+					"crm": {"is_active": 1, "custom_title": "Acme CRM"},
+					"helpdesk": {"is_active": 1, "custom_title": "Acme Helpdesk"},
+				},
+			}
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				res = wl_profiles.apply_profile(incoming, preserve_overrides=True)
+				self.assertTrue(res["applied"])
+				# Untouched stub activated!
+				self.assertEqual(env.apps["crm"].is_active, 1)
+				self.assertEqual(env.apps["crm"].custom_title, "Acme CRM")
+				# Explicit STATE_DISABLED stayed 0!
+				self.assertEqual(env.apps["helpdesk"].is_active, 0)
+
+	def test_per_app_manifest_prefers_app_favicon_over_global_favicon(self):
+		from types import SimpleNamespace
+		from unittest.mock import patch
+		from white_label.www import manifest as wl_manifest
+
+		wls = SimpleNamespace(
+			enabled=1,
+			pwa_manifest_enabled=1,
+			brand_name="Acme",
+			product_name="Acme",
+			global_logo="/files/global-logo.png",
+			global_favicon="/files/global-fav.png",
+			pwa_icon="/files/global-pwa.png",
+			square_icon="/files/global-sq.png",
+			theme_enabled=0,
+		)
+		raven_cfg = SimpleNamespace(
+			is_active=1,
+			custom_title="Acme Connect",
+			custom_pwa_icon="/files/raven-pwa.png",
+			custom_square_icon="/files/raven-sq.png",
+			custom_favicon="/files/raven-fav.png",
+			custom_compact_symbol=None,
+			custom_logo=None,
+		)
+		with (
+			patch.object(frappe, "get_cached_doc", side_effect=lambda dt, name=None: wls if dt == "White Label Settings" else raven_cfg),
+			patch.object(wl_manifest, "get_optimized_asset_url", side_effect=lambda url, **kw: url),
+		):
+			payload = wl_manifest._build_manifest_payload(app_name="raven")
+		any_icons = [i["src"] for i in payload["icons"] if i["sizes"] == "any"]
+		self.assertEqual(any_icons, ["/files/raven-fav.png"])
+
 
 if __name__ == "__main__":
 	unittest.main()

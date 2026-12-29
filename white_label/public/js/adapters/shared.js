@@ -14,6 +14,17 @@ export const GLOBAL_PROTECTED_SELECTORS = [
 	".timeline-item .content",
 	".comment-box",
 	".mail-content",
+	// Customer-authored Desk form records, child-table grids, and list cells
+	".form-grid",
+	".grid-body",
+	".grid-row",
+	".data-row",
+	"[data-fieldtype='Link']",
+	"[data-fieldtype='Data']",
+	"[data-fieldtype='Text']",
+	"[data-fieldtype='Small Text']",
+	"[data-fieldtype='Text Editor']",
+	".frappe-list .list-row-col",
 	// Insights: SQL / CodeMirror editors and query output tables
 	".cm-editor",
 	".cm-content",
@@ -25,10 +36,13 @@ export const GLOBAL_PROTECTED_SELECTORS = [
 	".ProseMirror",
 	".tiptap",
 	".raven-message-content",
-	// LMS: lessons, EditorJS blocks, quizzes, certificates
+	// LMS: course catalog cards, lessons, EditorJS blocks, quizzes, certificates
 	".lms-certificate",
 	".certificate-container",
 	".course-lesson-content",
+	".course-card",
+	".course-description",
+	".short-introduction",
 	".quiz-question",
 	".assignment-submission",
 	// Lending: financial statements, audit logs, repayment schedules
@@ -56,14 +70,14 @@ export function isProtectedElement(el, extraSelectors) {
 	}
 }
 
-export function swapMatchingBrandImages(root, appName, targetUrl, matcherFn) {
+export function swapMatchingBrandImages(root, appName, targetUrl, matcherFn, extraSelectors) {
 	if (!root || !targetUrl) return;
 	const imgs = root.querySelectorAll ? root.querySelectorAll("img[src]") : [];
 	imgs.forEach((img) => {
-		if (isProtectedElement(img)) return;
+		if (isProtectedElement(img, extraSelectors)) return;
 		const src = img.getAttribute("src") || "";
 		if (!src || src.includes("/wl-cache/")) return;
-		if (matcherFn(src)) {
+		if (matcherFn(src, img)) {
 			if (img.getAttribute("src") !== targetUrl) {
 				img.setAttribute("src", targetUrl);
 			}

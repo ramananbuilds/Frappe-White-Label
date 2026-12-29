@@ -75,6 +75,9 @@ function applyVisibilityCss(visibility) {
 	if (visibility.hide_flow_utility) {
 		rules.push("button.dock-item[aria-label='Flow'], button[aria-label='Flow'].dock-item{display:none !important;}");
 	}
+	rules.push(
+		"@media (max-width: 640px){.navbar-brand img, .desktop-header img, .navbar-home img{max-width:110px !important;max-height:28px !important;width:auto !important;object-fit:contain !important;}}"
+	);
 	ensureStyleTag("visibility", rules.join("\n"));
 }
 
@@ -475,6 +478,7 @@ function applyLogos(config) {
 	// 1. Navbar / header / splash wide logos.
 	const headerSelectors = [
 		".navbar-brand img",
+		".navbar-home img",
 		".desktop-header img",
 		".desktop-brand-logo img",
 		".app-brand img",
@@ -487,9 +491,26 @@ function applyLogos(config) {
 		if (img.closest && img.closest(".desktop-icon, .app-icon, .app-switcher-menu, .apps-screen")) return;
 		const src = img.getAttribute("src") || "";
 		const isSplash = Boolean(img.closest && img.closest(".splash"));
-		const target = isSplash && isSafeAssetUrl(assets.splash) ? assets.splash : navbarLogo;
-		if (!src || src.includes("/frappe/") || src.includes("/erpnext/") || src === assets.logo || src === assets.navbar_logo || src === assets.dark_logo) {
+		const isMobileViewport = typeof window !== "undefined" && window.innerWidth && window.innerWidth <= 640;
+		const isDesktopHeader = Boolean(img.closest && img.closest(".desktop-header, .navbar-home"));
+		const target = isSplash && isSafeAssetUrl(assets.splash)
+			? assets.splash
+			: (isMobileViewport && isDesktopHeader && squareIcon ? squareIcon : navbarLogo);
+		const isManagedBrandLogo = (
+			!src
+			|| src.includes("/frappe/")
+			|| src.includes("/erpnext/")
+			|| src.includes("/files/wl-profiles/")
+			|| src.includes("/files/wl-cache/")
+			|| src === assets.logo
+			|| src === assets.navbar_logo
+			|| src === assets.dark_logo
+			|| src === squareIcon
+			|| (img.dataset && img.dataset.wlManaged === "1")
+		);
+		if (isManagedBrandLogo) {
 			if (img.getAttribute("src") !== target) img.setAttribute("src", target);
+			if (img.dataset) img.dataset.wlManaged = "1";
 		}
 		img.style.setProperty("display", "inline-block", "important");
 		img.style.setProperty("visibility", "visible", "important");
@@ -614,7 +635,7 @@ function updateBootAppData(config) {
 		const cfg = (config.apps || {})[meta.app_name];
 		if (cfg && cfg.is_active) {
 			if (cfg.custom_title) meta.app_title = cfg.custom_title;
-			meta.app_logo_url = resolveAppLogo(config, meta.app_name);
+			meta.app_logo_url = resolveSquareIcon(config, meta.app_name) || resolveAppLogo(config, meta.app_name);
 			if (cfg.custom_home_route) meta.app_home = cfg.custom_home_route;
 		}
 	});

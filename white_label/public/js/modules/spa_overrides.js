@@ -79,11 +79,12 @@ function isBrandLogoContainer(svg, extraProtected) {
 	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup']");
 	if (inChrome) return true;
 	const onSetupPage = typeof window !== "undefined" && window.location && window.location.pathname.includes("/setup");
-	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox"))) {
+	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox"))) {
 		return true;
 	}
+	if (svg.getAttribute("viewBox") === "0 0 80 79") return true;
 	const trigger = svg.closest("button, a");
-	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox")));
+	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox")));
 }
 
 function scrubSetupWizards(root, config, appName) {
@@ -222,7 +223,7 @@ function applySpaBrandLogos(config, appName, appCfg) {
 			});
 		}
 		if (typeof adapter.logo_match === "function") {
-			swapMatchingBrandImages(document, appName, spaLogo, adapter.logo_match);
+			swapMatchingBrandImages(document, appName, spaLogo, adapter.logo_match, extraProt);
 		}
 	}
 
