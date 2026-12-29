@@ -8,6 +8,20 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+Patch release fixing the remaining non-semantic SPA brand-switcher label leak
+inside Frappe Insights v3 (`UserDropdown.vue`).
+
+### Fixed
+
+- **Insights v3 sidebar brand label (`public/js/modules/spa_overrides.js`):**
+  Extended `applySpaSidebarLabel()` to match standalone upstream brand labels
+  inside `<button>` elements containing a managed brand logo (`img[alt='logo']`,
+  `img[data-wl-managed]`, `.wl-brand-replacement-img`) even when the container
+  has no `<aside>` or `.sidebar` ancestor (fixing Insights `UserDropdown.vue`
+  `"Insights"` → configured `custom_title`).
+
 ## [0.3.3] - 2026-12-30
 
 Patch release resolving visual acceptance defects found during multi-role

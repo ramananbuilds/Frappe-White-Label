@@ -375,6 +375,21 @@ assert.equal(getJsAdapter("helpdesk").skip_global_text_replacer, true, "Helpdesk
 assert.equal(getJsAdapter("crm").skip_global_text_replacer, true, "CRM must skip global text replacer to protect leads/deals/notes");
 assert.equal(getJsAdapter("insights").skip_global_text_replacer, true, "Insights must skip global text replacer to protect SQL/dashboards");
 assert.equal(getJsAdapter("lms").skip_global_text_replacer, true, "LMS must skip global text replacer to protect courses/lessons");
+
+// 14. Regression (v0.3.4): Non-semantic SPA brand-switcher button (Insights v3 UserDropdown.vue:
+//     <button><img alt="logo"><div>Insights</div></button> with NO <aside>/sidebar ancestor).
+const mockBtnLabel = { textContent: "Insights", children: [], closest: () => null };
+const mockBrandBtn = {
+	nodeType: 1,
+	closest: (s) => (s.includes("button") ? mockBrandBtn : null),
+	querySelectorAll: () => [mockBtnLabel],
+};
+globalThis.document.querySelectorAll = (sel) => {
+	if (sel.includes("button img[alt='logo']")) return [{ closest: (s) => (s === "button" ? mockBrandBtn : null) }];
+	return [];
+};
+applySpaSidebarLabel(v033Cfg, "insights", v033Cfg.apps.insights);
+assert.equal(mockBtnLabel.textContent, "Intelligence", "Insights UserDropdown.vue non-semantic button label must rewrite to 'Intelligence'");
 globalThis.document = prevDoc3;
 
 console.log("test_js_overrides.mjs: ALL PASSED");
