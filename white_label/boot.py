@@ -476,6 +476,10 @@ def _apply_asset_derivatives(global_payload: dict, apps_payload: dict) -> None:
 		):
 			if assets.get(key):
 				assets[key] = get_optimized_asset_url(assets[key], kind=kind, square_pad=sq)
+		fav_src = global_payload["original_assets"].get("favicon") or global_payload["original_assets"].get("square_icon")
+		if fav_src:
+			assets["favicon_16"] = get_optimized_asset_url(fav_src, kind="favicon_16", square_pad=True)
+			assets["favicon_32"] = get_optimized_asset_url(fav_src, kind="favicon_32", square_pad=True)
 
 	for app_name, cfg in apps_payload.items():
 		if not isinstance(cfg, dict):

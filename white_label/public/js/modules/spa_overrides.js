@@ -135,8 +135,19 @@ function scrubSetupWizards(root, config, appName) {
 }
 
 export function scrubDashboardPromotions(root, config, appName) {
-	if (!root || root.nodeType !== 1 || appName !== "crm") return;
+	if (!root || root.nodeType !== 1) return;
 	const vis = (config && config.visibility) || {};
+	if (vis.hide_flow_utility) {
+		root.querySelectorAll("aside button, nav button, [class*='sidebar'] button, [class*='Sidebar'] button").forEach((el) => {
+			if (el.closest && el.closest("[data-wl-skip]")) return;
+			const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
+			if (/^flow(\s*ctrl\s*\+\s*i)?$/i.test(txt)) {
+				el.style.setProperty("display", "none", "important");
+				el.setAttribute("aria-hidden", "true");
+			}
+		});
+	}
+	if (appName !== "crm") return;
 	if (vis.hide_promotional_integrations === false) return;
 
 	// Hide Frappe CRM's upstream "Install Insights" upsell button on the Dashboard header

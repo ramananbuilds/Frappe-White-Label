@@ -11,7 +11,232 @@ import re
 
 import frappe
 
-from white_label.utils.text_replacer import apply_replacements, apply_replacements_html
+from white_label.utils.text_replacer import _apply_rules_safely, _compiled_rules, apply_replacements
+
+# Generated email chrome classes whose text nodes belong to application templates
+# rather than customer-authored prose.
+_BRANDING_CONTAINER_CLASSES = frozenset({
+	"email-header",
+	"email-header-title",
+	"email-footer",
+	"email-footer-container",
+	"default-mail-footer",
+	"brand-name",
+	"header-title",
+	"powered-by",
+	"wl-brand",
+})
+_PROTECTED_EMAIL_CLASSES = frozenset({
+	"mail-content",
+	"comment-box",
+	"ql-editor",
+	"gmail_quote",
+	"frappe-quote",
+})
+_PROTECTED_EMAIL_TAGS = frozenset({
+	"script", "style", "noscript", "textarea", "input", "select", "option", "code", "pre", "blockquote",
+})
+# Exact standalone system-generated greeting / boilerplate lines.
+# Anchored to the ENTIRE trimmed text node / line so mid-sentence customer prose
+# or quoted mentions (e.g. `Our training includes “Welcome to ERPNext” and
+# “Reset your Frappe password”.`) are NEVER modified.
+_STANDALONE_BOILERPLATE_RE = re.compile(
+	r"^\s*(?:"
+	r"Welcome\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
+	r"Log\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
+	r"Sign\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
+	r"Your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+account(?:\s+is\s+ready)?|"
+	r"Reset\s+your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+password|"
+	r"(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+(?:Notification|System\s+Notification|Account)"
+	r")\s*[.!:]?\s*$",
+	re.IGNORECASE,
+)
+
+
+def _rewrite_boilerplate_only(text: str, rules: list[tuple[re.Pattern[str], str]]) -> str:
+	"""Rewrite vendor names ONLY when the entire trimmed line/node is standalone system boilerplate.
+
+	Leaves mid-sentence prose, quoted phrases (straight or curly quotes), and customer notes untouched.
+	"""
+	if not text or not rules:
+		return text
+	# Preserve line endings when checking plain-text blocks line by line.
+	lines = text.splitlines(keepends=True)
+	changed = False
+	out: list[str] = []
+	for line in lines:
+		stripped = line.strip()
+		if stripped and stripped[0] not in ('"', "'", "\u201c", "\u2018") and _STANDALONE_BOILERPLATE_RE.match(stripped):
+			rewritten = _apply_rules_safely(line, rules)
+			if rewritten != line:
+				changed = True
+			out.append(rewritten)
+		else:
+			out.append(line)
+	return "".join(out) if changed else text
+
+
+def _is_customer_authored_email_queue(doc) -> bool:
+	"""Return True when an Email Queue row originates from a user/customer Communication."""
+	if getattr(doc, "communication", None):
+		return True
+	ref_dt = (getattr(doc, "reference_doctype", None) or "").strip()
+	return ref_dt == "Communication"
+
+
+def _rewrite_generated_email_html(markup: str) -> str:
+	"""Rewrite branding ONLY inside generated chrome tags/classes and exact boilerplate phrases.
+
+	Preserves customer-authored email prose (e.g. mentions of ERPNext, Frappe, Frappe CRM,
+	Frappe Helpdesk), quoted replies (<blockquote>), legal notices, URLs, emails, and tokens.
+	"""
+	if not markup:
+		return markup
+	rules = _compiled_rules()
+	if not rules:
+		return markup
+
+	from html.parser import HTMLParser
+
+	class _EmailBrandingRewriter(HTMLParser):
+		def __init__(self):
+			super().__init__(convert_charrefs=False)
+			self._skip_stack: list[str] = []
+			self._brand_stack: list[str] = []
+			self._parts: list[str] = []
+
+		def _classes(self, attrs) -> set[str]:
+			for k, v in attrs or []:
+				if (k or "").lower() == "class" and v:
+					return {c.strip().lower() for c in str(v).split() if c.strip()}
+			return set()
+
+		def _is_skip(self, tag: str, attrs) -> bool:
+			t = tag.lower()
+			if t in _PROTECTED_EMAIL_TAGS:
+				return True
+			classes = self._classes(attrs)
+			if classes & _PROTECTED_EMAIL_CLASSES:
+				return True
+			for k, v in attrs or []:
+				kl = (k or "").lower()
+				if kl in ("data-wl-skip", "data-wl-legal"):
+					return True
+				if kl == "contenteditable" and (v is None or str(v).lower() in ("", "true", "plaintext-only")):
+					return True
+			return False
+
+		def _is_brand_chrome(self, tag: str, attrs) -> bool:
+			t = tag.lower()
+			if t in ("title", "h1", "h2"):
+				# Rewrite titles freely; h1/h2 only if boilerplate or marked, handled below for headings
+				if t == "title":
+					return True
+			classes = self._classes(attrs)
+			if classes & _BRANDING_CONTAINER_CLASSES:
+				return True
+			for k, _ in attrs or []:
+				if (k or "").lower() == "data-wl-brand":
+					return True
+			return False
+
+		def handle_starttag(self, tag: str, attrs):
+			t = tag.lower()
+			if self._skip_stack or self._is_skip(t, attrs):
+				self._skip_stack.append(t)
+			elif self._brand_stack or self._is_brand_chrome(t, attrs):
+				self._brand_stack.append(t)
+			self._parts.append(self.get_starttag_text() or f"<{tag}>")
+
+		def handle_startendtag(self, tag: str, attrs):
+			self._parts.append(self.get_starttag_text() or f"<{tag}/>")
+
+		def handle_endtag(self, tag: str):
+			t = tag.lower()
+			if self._skip_stack:
+				if self._skip_stack[-1] == t:
+					self._skip_stack.pop()
+				elif t in self._skip_stack:
+					while self._skip_stack and self._skip_stack.pop() != t:
+						pass
+			elif self._brand_stack:
+				if self._brand_stack[-1] == t:
+					self._brand_stack.pop()
+				elif t in self._brand_stack:
+					while self._brand_stack and self._brand_stack.pop() != t:
+						pass
+			self._parts.append(f"</{tag}>")
+
+		def handle_data(self, data: str):
+			if not self._skip_stack and data:
+				if self._brand_stack:
+					data = _apply_rules_safely(data, rules)
+				else:
+					data = _rewrite_boilerplate_only(data, rules)
+			self._parts.append(data)
+
+		def handle_entityref(self, name: str):
+			self._parts.append(f"&{name};")
+
+		def handle_charref(self, name: str):
+			self._parts.append(f"&#{name};")
+
+		def handle_comment(self, data: str):
+			self._parts.append(f"<!--{data}-->")
+
+		def handle_decl(self, decl: str):
+			self._parts.append(f"<!{decl}>")
+
+		def handle_pi(self, data: str):
+			self._parts.append(f"<?{data}>")
+
+		def unknown_decl(self, data: str):
+			self._parts.append(f"<![{data}]>")
+
+		def get_html(self) -> str:
+			return "".join(self._parts)
+
+	try:
+		rw = _EmailBrandingRewriter()
+		rw.feed(markup)
+		rw.close()
+		return rw.get_html()
+	except Exception:
+		return markup
+
+
+def _rewrite_generated_email_plain(text: str) -> str:
+	"""Rewrite branding ONLY in exact system-generated boilerplate phrases for plain-text email."""
+	if not text:
+		return text
+	rules = _compiled_rules()
+	if not rules:
+		return text
+	return _rewrite_boilerplate_only(text, rules)
+
+
+def _rewrite_generated_email_subject(subject: str) -> str:
+	"""Rewrite branding ONLY in trusted system-generated subjects without altering customer prose."""
+	if not subject:
+		return subject
+	rules = _compiled_rules()
+	if not rules:
+		return subject
+	stripped = subject.strip()
+	if not stripped or stripped[0] in ('"', "'", "\u201c", "\u2018"):
+		return subject
+	# Standalone generated subject matching exact system notification pattern.
+	if _STANDALONE_BOILERPLATE_RE.match(stripped):
+		return _apply_rules_safely(subject, rules)
+	# Exact leading vendor prefix ("ERPNext: Daily Digest" or "ERPNext Notification - ...").
+	m = re.match(
+		r"^(\s*(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)(?:\s+(?:Notification|System\s+Notification|Account))?\s*[:|\-–—]\s*)(.*)$",
+		subject,
+		re.IGNORECASE,
+	)
+	if m:
+		return _apply_rules_safely(m.group(1), rules) + m.group(2)
+	return subject
 
 # ERPNext injects `<div class="default-mail-footer">...source=via_email_footer...</div>`
 # via hooks even when System Settings.disable_standard_email_footer = 1.
@@ -77,13 +302,20 @@ def strip_standard_email_footer(message: str | None) -> str:
 		"",
 		out,
 	)
+	# Remove standalone generated promotional blocks ("<p>Sent via Frappe</p>",
+	# "<small>Powered by ERPNext</small>", etc.) BEFORE generic text replacement runs,
+	# while preserving mid-sentence customer-authored prose.
 	out = re.sub(
-		r"(?im)^[ \t]*sent[ \t]+via[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*\r?\n?",
+		r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:sent\s+via|powered\s+by)\s+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)\s*[.!]?\s*</(?:div|p|span|small|footer|td)>\s*",
+		"",
+		out,
+		flags=re.IGNORECASE,
+	)
+	out = re.sub(
+		r"(?im)^[ \t]*(?:sent[ \t]+via|powered[ \t]+by)[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*[.!]?[ \t]*\r?\n?",
 		"",
 		out,
 	)
-	out = re.sub(r"(?im)[ \t]*\(\s*https?://[^\s)]*source=via_email_footer[^\s)]*\s*\)", "", out)
-	out = re.sub(r"(?im)https?://[^\s<>\"']*source=via_email_footer[^\s<>\"']*", "", out)
 	out = re.sub(r"(?im)^[ \t]*sent[ \t]+via[ \t]*\r?\n?", "", out)
 	# Remove empty / dangling lone "(" lines produced strictly after stripping a promotional footer.
 	out = re.sub(r"(?m)^[ \t]*\(\s*\)[ \t]*\r?\n?", "", out)
@@ -166,7 +398,7 @@ def _transform_mime_part(
 	if email_logo and ct == "text/html":
 		updated = _rewrite_email_logo(updated, email_logo)
 	if replace_enabled:
-		updated = apply_replacements_html(updated) if ct == "text/html" else apply_replacements(updated)
+		updated = _rewrite_generated_email_html(updated) if ct == "text/html" else _rewrite_generated_email_plain(updated)
 
 	if updated == text:
 		return False
@@ -187,7 +419,7 @@ def _transform_mime_message(raw: str, *, strip_footer: bool, replace_enabled: bo
 		out = strip_standard_email_footer(raw) if strip_footer else raw
 		if email_logo:
 			out = _rewrite_email_logo(out, email_logo)
-		return apply_replacements_html(out) if replace_enabled else out
+		return _rewrite_generated_email_html(out) if replace_enabled else out
 
 	try:
 		msg = email.message_from_string(raw)
@@ -195,7 +427,7 @@ def _transform_mime_message(raw: str, *, strip_footer: bool, replace_enabled: bo
 		out = strip_standard_email_footer(raw) if strip_footer else raw
 		if email_logo:
 			out = _rewrite_email_logo(out, email_logo)
-		return apply_replacements_html(out) if replace_enabled else out
+		return _rewrite_generated_email_html(out) if replace_enabled else out
 
 	if not _transform_mime_part(
 		msg,
@@ -268,6 +500,7 @@ def apply_to_email_queue(doc, method=None) -> None:
 	strip_footer = _strip_footer_enabled()
 	replace_enabled = _enabled()
 	email_logo = _email_logo_url()
+	is_customer_authored = _is_customer_authored_email_queue(doc)
 	if not strip_footer and not replace_enabled and not email_logo:
 		return
 	try:
@@ -275,15 +508,15 @@ def apply_to_email_queue(doc, method=None) -> None:
 			doc.message = _transform_mime_message(
 				doc.message,
 				strip_footer=strip_footer,
-				replace_enabled=replace_enabled,
+				replace_enabled=(replace_enabled and not is_customer_authored),
 				email_logo=email_logo,
 			)
 		if replace_enabled:
 			if doc.sender:
 				# Sender contains "Display Name <addr>". Only rewrite the display.
 				doc.sender = _rewrite_sender(doc.sender)
-			if hasattr(doc, "subject") and doc.subject:
-				doc.subject = apply_replacements(doc.subject)
+			if not is_customer_authored and hasattr(doc, "subject") and doc.subject:
+				doc.subject = _rewrite_generated_email_subject(doc.subject)
 	except Exception:
 		try:
 			frappe.log_error(title="white_label.email.apply_to_email_queue failed")
@@ -301,9 +534,9 @@ def apply_to_communication(doc, method=None) -> None:
 		return
 	try:
 		if doc.subject:
-			doc.subject = apply_replacements(doc.subject)
+			doc.subject = _rewrite_generated_email_subject(doc.subject)
 		if doc.content:
-			doc.content = apply_replacements_html(doc.content)
+			doc.content = _rewrite_generated_email_html(doc.content)
 	except Exception:
 		try:
 			frappe.log_error(title="white_label.email.apply_to_communication failed")

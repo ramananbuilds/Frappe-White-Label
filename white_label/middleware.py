@@ -56,6 +56,49 @@ _HTML_TOKEN_RE = re.compile(
 )
 
 
+_UPSTREAM_SPLASH_HREF_RE = re.compile(
+	r"^/assets/(?:helpdesk|crm|hrms|wiki|frappe)/(?:desk/|frontend/)?manifest/apple-splash-",
+	re.IGNORECASE,
+)
+
+
+def _strip_upstream_apple_splash_links(body: str) -> str:
+	"""Remove upstream `apple-touch-startup-image` <link> tags pointing at upstream splash JPEGs.
+
+	Handles reversed attribute order, single/double quotes, and multi-line tags.
+	Leaves comments, scripts, styles, templates, and custom user-supplied splash links untouched.
+	"""
+	if not body or "apple-touch-startup-image" not in body.lower():
+		return body
+
+	out_parts: list[str] = []
+	pos = 0
+	for m in _HTML_TOKEN_RE.finditer(body):
+		start, end = m.span()
+		if start > pos:
+			out_parts.append(body[pos:start])
+		if m.group("link") is not None:
+			tag = m.group("link")
+			attrs: dict[str, str] = {}
+			for am in _ATTR_RE.finditer(tag):
+				k = am.group(1).lower()
+				v = am.group(2) if am.group(2) is not None else (am.group(3) if am.group(3) is not None else am.group(4) or "")
+				attrs[k] = v
+			rel_tokens = {t.strip().lower() for t in (attrs.get("rel") or "").split() if t.strip()}
+			href = (attrs.get("href") or "").strip()
+			if "apple-touch-startup-image" in rel_tokens and _UPSTREAM_SPLASH_HREF_RE.match(href):
+				# Drop upstream splash reference cleanly (skip trailing newline/indent if standalone).
+				pos = end
+				continue
+			out_parts.append(tag)
+		else:
+			out_parts.append(m.group(0))
+		pos = end
+	if pos < len(body):
+		out_parts.append(body[pos:])
+	return "".join(out_parts)
+
+
 def _is_manifest_link_tag(tag_html: str) -> bool:
 	for m in _ATTR_RE.finditer(tag_html):
 		name = m.group(1).lower()
@@ -384,8 +427,11 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	if primary_color:
 		body = _THEME_COLOR_RE.sub(rf"\g<1>{html.escape(primary_color, quote=True)}\g<2>", body)
 
-	# Rewrite static upstream PWA manifest links to exactly ONE dynamic per-tenant manifest link.
+	# Rewrite static upstream PWA manifest links to exactly ONE dynamic per-tenant manifest link,
+	# and remove upstream apple-touch-startup-image splash references for branded SPAs.
 	disabled_spa = set(config.get("disabled_spa_apps") or [])
+	if app_name not in disabled_spa:
+		body = _strip_upstream_apple_splash_links(body)
 	if app_name in _TENANT_MANIFEST_APPS and app_name not in disabled_spa and config.get("pwa_manifest_enabled", True):
 		body = _rewrite_manifest_links(body, f"/wl-manifest-{app_name}.json")
 

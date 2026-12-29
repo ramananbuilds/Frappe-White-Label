@@ -68,6 +68,9 @@ function applyVisibilityCss(visibility) {
 	if (visibility.hide_release_notes) {
 		rules.push("[data-original-title='Release Notes'], .release-notes{display:none !important;}");
 	}
+	if (visibility.hide_flow_utility) {
+		rules.push("button.dock-item[aria-label='Flow'], button[aria-label='Flow'].dock-item{display:none !important;}");
+	}
 	ensureStyleTag("visibility", rules.join("\n"));
 }
 

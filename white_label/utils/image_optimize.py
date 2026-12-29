@@ -14,6 +14,8 @@ DERIVATIVE_SUBDIR = "wl-cache"
 # Square-padded variants preserve aspect ratio on a transparent canvas so wide
 # logos (e.g. 320x80) never distort inside square Desk, favicon, or PWA slots.
 DERIVATIVE_SIZES: dict[str, int] = {
+	"favicon_16": 16,
+	"favicon_32": 32,
 	"icon_16": 16,
 	"icon_32": 32,
 	"icon_48": 48,
@@ -25,6 +27,8 @@ DERIVATIVE_SIZES: dict[str, int] = {
 }
 
 SQUARE_PAD_KINDS = frozenset({
+	"favicon_16",
+	"favicon_32",
 	"icon_16",
 	"icon_32",
 	"icon_48",
@@ -158,11 +162,14 @@ def generate_all_derivatives() -> dict[str, str]:
 		wls = frappe.get_cached_doc("White Label Settings")
 		icon_src = getattr(wls, "square_icon", None) or getattr(wls, "global_favicon", None) or getattr(wls, "global_logo", None)
 		pwa_src = getattr(wls, "pwa_icon", None) or icon_src
+		fav_src = getattr(wls, "global_favicon", None) or icon_src
 		jobs = [
+			(fav_src, "favicon_16", "favicon_16", True),
+			(fav_src, "favicon_32", "favicon_32", True),
 			(icon_src, "icon_16", "icon_16", True),
 			(icon_src, "icon_32", "icon_32", True),
 			(icon_src, "icon_48", "icon_48", True),
-			(getattr(wls, "global_favicon", None) or icon_src, "favicon", "favicon", True),
+			(fav_src, "favicon", "favicon", True),
 			(icon_src, "icon", "icon", True),
 			(pwa_src, "pwa_192", "pwa_192", True),
 			(pwa_src, "pwa_512", "pwa_512", True),

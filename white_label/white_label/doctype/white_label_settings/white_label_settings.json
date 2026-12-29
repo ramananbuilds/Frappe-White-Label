@@ -44,6 +44,7 @@
   "hide_release_notes",
   "hide_promotional_integrations",
   "allow_telemetry_prompts",
+  "hide_flow_utility",
   "section_theme",
   "theme_enabled",
   "primary_color",
@@ -321,6 +322,13 @@
    "fieldtype": "Check",
    "label": "Show Upstream Telemetry Opt-In Prompts",
    "description": "When unchecked, hides upstream anonymous-usage opt-in checkboxes in setup wizards without opting users in."
+  },
+  {
+   "default": "0",
+   "fieldname": "hide_flow_utility",
+   "fieldtype": "Check",
+   "label": "Hide Flow Utility Button",
+   "description": "Optionally hides the Frappe Flow (Ctrl+I) launcher button in Desk and CRM sidebars when Flow is not enabled for customers."
   },
   {
    "fieldname": "section_theme",

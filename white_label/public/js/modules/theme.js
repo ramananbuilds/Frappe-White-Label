@@ -21,20 +21,47 @@ const FRAPPE_VAR_ALIASES = {
 	"--wl-font-mono": ["--font-stack-monospace"],
 };
 
-function buildRootBlock(vars) {
+// Polarity-sensitive surface/chrome tokens that MUST NOT override Frappe's
+// native dark theme (`[data-theme="dark"]`). When dark mode is active,
+// native dark surface/text/border/navbar/sidebar tokens remain intact so
+// forms, tables, dialogs, inputs, and dark_logo stay high-contrast.
+const LIGHT_ONLY_TOKENS = new Set([
+	"--wl-text",
+	"--wl-bg",
+	"--wl-surface",
+	"--wl-border",
+	"--wl-muted",
+	"--wl-navbar-bg",
+	"--wl-navbar-text",
+	"--wl-sidebar-bg",
+	"--wl-sidebar-text",
+]);
+
+function buildVarLines(entries) {
 	const lines = [];
-	for (const [token, value] of Object.entries(vars)) {
+	for (const [token, value] of entries) {
 		if (!token || !value) continue;
 		lines.push(`${token}: ${value};`);
 		for (const alias of FRAPPE_VAR_ALIASES[token] || []) {
 			lines.push(`${alias}: ${value};`);
 		}
 	}
-	return `:root { ${lines.join(" ")} }`;
+	return lines;
+}
+
+function buildRootBlock(vars) {
+	const entries = Object.entries(vars);
+	const neutralLines = buildVarLines(entries.filter(([k]) => !LIGHT_ONLY_TOKENS.has(k)));
+	const lightLines = buildVarLines(entries.filter(([k]) => LIGHT_ONLY_TOKENS.has(k)));
+	const blocks = [];
+	if (neutralLines.length) blocks.push(`:root { ${neutralLines.join(" ")} }`);
+	if (lightLines.length) blocks.push(`:root:not([data-theme="dark"]) { ${lightLines.join(" ")} }`);
+	return blocks.join("\n");
 }
 
 function buildComponentRules(vars) {
 	const rules = [];
+	const lightScope = `:root:not([data-theme="dark"])`;
 	if (vars["--wl-font-body"]) {
 		rules.push(`body, .frappe-app, .desk-page { font-family: var(--wl-font-body) !important; }`);
 	}
@@ -54,19 +81,19 @@ function buildComponentRules(vars) {
 		rules.push(`.btn, .form-control, .card, .modal-content, input, select, textarea { border-radius: var(--wl-radius) !important; }`);
 	}
 	if (vars["--wl-shadow"]) {
-		rules.push(`.card, .widget, .modal-content, .dropdown-menu { box-shadow: var(--wl-shadow) !important; }`);
+		rules.push(`${lightScope} .card, ${lightScope} .widget, ${lightScope} .modal-content, ${lightScope} .dropdown-menu { box-shadow: var(--wl-shadow) !important; }`);
 	}
 	if (vars["--wl-navbar-bg"]) {
-		rules.push(`.navbar, header.navbar, .navbar-default { background-color: var(--wl-navbar-bg) !important; }`);
+		rules.push(`${lightScope} .navbar, ${lightScope} header.navbar, ${lightScope} .navbar-default { background-color: var(--wl-navbar-bg) !important; }`);
 	}
 	if (vars["--wl-navbar-text"]) {
-		rules.push(`.navbar, .navbar a, .navbar-nav > li > a { color: var(--wl-navbar-text) !important; }`);
+		rules.push(`${lightScope} .navbar, ${lightScope} .navbar a, ${lightScope} .navbar-nav > li > a { color: var(--wl-navbar-text) !important; }`);
 	}
 	if (vars["--wl-sidebar-bg"]) {
-		rules.push(`.sidebar, .layout-side-section, .standard-sidebar { background-color: var(--wl-sidebar-bg) !important; }`);
+		rules.push(`${lightScope} .sidebar, ${lightScope} .layout-side-section, ${lightScope} .standard-sidebar { background-color: var(--wl-sidebar-bg) !important; }`);
 	}
 	if (vars["--wl-sidebar-text"]) {
-		rules.push(`.sidebar a, .layout-side-section a, .standard-sidebar a { color: var(--wl-sidebar-text) !important; }`);
+		rules.push(`${lightScope} .sidebar a, ${lightScope} .layout-side-section a, ${lightScope} .standard-sidebar a { color: var(--wl-sidebar-text) !important; }`);
 	}
 	if (vars["--wl-navbar-height"]) {
 		rules.push(`.navbar, header.navbar { height: var(--wl-navbar-height) !important; min-height: var(--wl-navbar-height) !important; }`);
