@@ -83,8 +83,26 @@ class _FakeDoc:
 
 
 class TestV030Adapters(unittest.TestCase):
-	def test_version_is_035(self):
-		self.assertEqual(wl_version, "0.3.5")
+	def test_version_is_036(self):
+		self.assertEqual(wl_version, "0.3.6")
+
+	def test_update_website_context_preserves_studio_app_name(self):
+		from white_label import boot as wl_boot
+
+		payload = {
+			"enabled": True,
+			"product_name": "AcmeCloud",
+			"brand_name": "AcmeCloud",
+			"assets": {"logo": "/assets/white_label/images/default.png"},
+		}
+		studio_ctx = {"app_name": "helpdesk", "app_home": "page-8599f810", "app_pages": []}
+		web_ctx = {"app_name": "Frappe"}
+		with mock.patch.object(wl_boot, "_get_bootinfo_payload", return_value=payload):
+			wl_boot.update_website_context(studio_ctx)
+			wl_boot.update_website_context(web_ctx)
+		self.assertEqual(studio_ctx["app_name"], "helpdesk")
+		self.assertEqual(studio_ctx["brand_html"], "AcmeCloud")
+		self.assertEqual(web_ctx["app_name"], "AcmeCloud")
 
 	def test_all_builtin_adapters_registered_with_generic_fallback(self):
 		expected = {
@@ -442,7 +460,7 @@ class TestV030ContentProtectionAndDiagnostics(unittest.TestCase):
 			mock.patch.object(frappe.db, "get_single_value", return_value="Meridian"),
 		):
 			diag = wl_api_apps.diagnose()
-		self.assertEqual(diag["version"], "0.3.5")
+		self.assertEqual(diag["version"], "0.3.6")
 		by_name = {a["app_name"]: a for a in diag["apps"]}
 		self.assertEqual(by_name["insights"]["frontend_framework"], "vue")
 		self.assertEqual(by_name["raven"]["frontend_framework"], "react")

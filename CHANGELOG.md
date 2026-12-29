@@ -8,6 +8,22 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-30
+
+Critical compatibility fix for Frappe Studio apps (including Helpdesk v16 `/help`
+customer portal) and tablet `/desk` icon grid clipping.
+
+### Fixed
+
+- **Studio App `window.app_name` preservation (`white_label/boot.py`):**
+  Stopped `update_website_context()` from overwriting `context["app_name"]` on
+  Frappe Studio App pages (`app_pages`, `app_home`, or `doctype == "Studio App"`),
+  which previously caused Helpdesk v16's `/help` and `/help/my-tickets` portal
+  to query the wrong app key and render a client-side `404`.
+- **Tablet Desktop grid clipping (`white_label/public/css/white_label.bundle.css`):**
+  Added a scoped `@media (min-width: 571px) and (max-width: 960px)` rule so the
+  Desktop icon grid reflows cleanly at `768×1024` without clipping left-edge icons.
+
 ## [0.3.5] - 2026-12-30
 
 Patch release fixing the LMS "Getting started" onboarding panel heading leak
