@@ -110,17 +110,22 @@ function getMergedTextReplacementsForSpa(config, spaPrefix) {
 
 	const displayBrand = config.product_name || config.brand_name;
 	if (displayBrand) {
+		const appTitle = (key, fallback) => {
+			const cfg = (config.apps || {})[key];
+			const ct = cfg && cfg.is_active && (cfg.custom_title || "").trim();
+			return ct || fallback;
+		};
 		addRule({ find: "Frappe Framework", replace: displayBrand, case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "Frappe Technologies", replace: displayBrand, case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Helpdesk", replace: "Helpdesk", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe CRM", replace: "CRM", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe HR", replace: "HR", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Wiki", replace: "Wiki", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Insights", replace: "Insights", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Raven", replace: "Raven", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Learning", replace: "Learning", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe LMS", replace: "Learning", case_sensitive: true, whole_word: false, is_regex: false });
-		addRule({ find: "Frappe Lending", replace: "Lending", case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Helpdesk", replace: appTitle("helpdesk", "Helpdesk"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe CRM", replace: appTitle("crm", "CRM"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe HR", replace: appTitle("hrms", "HR"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Wiki", replace: appTitle("wiki", "Wiki"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Insights", replace: appTitle("insights", "Insights"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Raven", replace: appTitle("raven", "Raven"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Learning", replace: appTitle("lms", "Learning"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe LMS", replace: appTitle("lms", "Learning"), case_sensitive: true, whole_word: false, is_regex: false });
+		addRule({ find: "Frappe Lending", replace: appTitle("lending", "Lending"), case_sensitive: true, whole_word: false, is_regex: false });
 		addRule({ find: "ERPNext", replace: displayBrand, case_sensitive: true, whole_word: true, is_regex: false });
 	}
 	return rules;

@@ -8,6 +8,9 @@ export const crmAdapter = {
 	logo_match: (src) => /(?:\/crm\/|\/frappe\/).*(?:logo|icon|favicon)/i.test(src),
 	upstream_logo_paths: ["/assets/crm/images/logo.svg"],
 	label_aliases: ["crm", "frappe crm"],
+	protected_selectors: ["[class*='list-row']", "table", "tbody", "[role='row']", ".ProseMirror", ".ql-editor"],
 	supports_setup_scrub: true,
 	supports_promo_scrub: true,
+	// Protect customer-authored leads, deals, notes, and email threads from global body text replacement.
+	skip_global_text_replacer: true,
 };

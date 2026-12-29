@@ -342,7 +342,35 @@ export function cleanupSpaOverrides() {
 	removeWlStyles("spa-");
 }
 
-function applySpaTitle(config, appName, appCfg) {
+export function applySpaSidebarLabel(config, appName, appCfg) {
+	if (typeof document === "undefined" || !config || !appCfg || !appCfg.is_active) return;
+	const adapterMeta = getJsAdapter(appName);
+	// Safe even when skip_global_text_replacer is true: only touches exact standalone
+	// app-chrome brand labels inside sidebar/header elements, never body copy or records.
+	const customTitle = (appCfg.custom_title || "").trim();
+	const nativeLabel = ((adapterMeta && adapterMeta.display_label) || "").trim();
+	if (!customTitle || !nativeLabel || customTitle.toLowerCase() === nativeLabel.toLowerCase()) return;
+
+	const extraProt = (adapterMeta && adapterMeta.protected_selectors) || [];
+	const candidates = [nativeLabel.toLowerCase(), `frappe ${nativeLabel.toLowerCase()}`];
+	const roots = document.querySelectorAll("aside, nav, header, [class*='sidebar'], [class*='Sidebar']");
+	roots.forEach((root) => {
+		if (!root || isProtectedElement(root, extraProt)) return;
+		root.querySelectorAll("div, span, p, a, h1, h2, h3").forEach((el) => {
+			if (el.children && el.children.length > 0) return;
+			if (isProtectedElement(el, extraProt)) return;
+			// Only touch exact standalone app-chrome brand labels (never body copy/records).
+			if (el.closest("table, article, main, .course-card, [role='grid'], [data-testid='query-result']")) return;
+			const raw = (el.textContent || "").trim();
+			if (!raw || raw.length > 40) return;
+			if (candidates.includes(raw.toLowerCase())) {
+				el.textContent = customTitle;
+			}
+		});
+	});
+}
+
+export function applySpaTitle(config, appName, appCfg) {
 	if (typeof document === "undefined" || !config || !appCfg) return;
 	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
 	const brand = ((config.product_name || config.brand_name) || "").trim();
@@ -355,6 +383,12 @@ function applySpaTitle(config, appName, appCfg) {
 		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
 	const cur = (document.title || "").trim();
 	if (!cur) return;
+	// Guard against degenerate leading-separator titles (e.g. "| Raven" or "| Brand")
+	// emitted during SPA onboarding/loading when no channel/page prefix is present.
+	if (/^[|\-·]\s*\S*/.test(cur)) {
+		if (title && document.title !== title) document.title = title;
+		return;
+	}
 	if (
 		title &&
 		(cur.includes("Frappe") ||
@@ -370,8 +404,12 @@ function applySpaTitle(config, appName, appCfg) {
 		const escaped = nativeLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		const suffixRe = new RegExp(`(\\s*[|\\-·]\\s*)${escaped}$`, "i");
 		if (suffixRe.test(cur)) {
-			const next = cur.replace(suffixRe, `$1${customTitle}`);
-			if (next !== cur) document.title = next;
+			const next = cur.replace(suffixRe, `$1${customTitle}`).trim();
+			if (/^[|\-·]/.test(next)) {
+				if (title && document.title !== title) document.title = title;
+			} else if (next !== cur) {
+				document.title = next;
+			}
 		}
 	}
 }
@@ -411,6 +449,7 @@ export function installSpaOverrides(config, spaPrefix) {
 	}
 
 	applySpaBrandLogos(config, appName, appCfg);
+	applySpaSidebarLabel(config, appName, appCfg);
 	scrubSetupWizards(document.body, config, appName);
 	scrubDashboardPromotions(document.body, config, appName);
 	scrubSpaMenus(document.body, config, appCfg);
@@ -439,6 +478,7 @@ export function installSpaOverrides(config, spaPrefix) {
 				if (!ctx) return;
 				applySpaTitle(ctx.config, ctx.appName, ctx.appCfg);
 				applySpaBrandLogos(ctx.config, ctx.appName, ctx.appCfg);
+				applySpaSidebarLabel(ctx.config, ctx.appName, ctx.appCfg);
 				scrubSetupWizards(document.body, ctx.config, ctx.appName);
 				scrubDashboardPromotions(document.body, ctx.config, ctx.appName);
 				nodes.forEach((n) => scrubSpaMenus(n, ctx.config, ctx.appCfg));

@@ -324,4 +324,57 @@ assert.equal(isInsightsBrandLogoSrc(unrelatedUiIcon), false, "Unrelated 24x24 UI
 assert.equal(isInsightsBrandLogoSrc(unrelated118Chart), false, "Unrelated 118x118 non-Insights SVG must NOT match");
 assert.deepEqual(getJsAdapter("hrms").inline_svg_viewboxes, ["0 0 117 117", "0 0 116 30"], "HRMS FrappeHRLogo & FrappeHRLogoType viewBoxes must be registered");
 
+// 13. Regression (v0.3.3):
+//     a) theme.js must NOT emit unscoped global `a, .text-primary` rule (breaks LMS dark cards).
+//     b) applySpaTitle must normalize leading-separator titles ("| Raven", "| Brand").
+//     c) applySpaSidebarLabel must replace exact standalone chrome label ("Insights" -> "Intelligence").
+const themeHead = [];
+const prevDoc3 = globalThis.document;
+let styleObj = null;
+const mockInsightLabel = { textContent: "Insights", children: [], closest: () => null };
+const mockProtectedLabel = { textContent: "Insights", children: [], closest: (s) => (s.includes("table") || s.includes(".cm-editor") ? {} : null) };
+globalThis.document = {
+	title: "| Acme",
+	head: {
+		appendChild: (el) => { if (el.id === "wl-theme-style") styleObj = el; themeHead.push(el); },
+		querySelector: () => null,
+	},
+	getElementById: (id) => (id === "wl-theme-style" ? styleObj : null),
+	createElement: (tag) => ({ tagName: tag.toUpperCase(), id: "", textContent: "", setAttribute: () => {}, remove: () => { styleObj = null; } }),
+	querySelectorAll: (sel) => {
+		if (sel.includes("aside")) return [{ nodeType: 1, closest: () => null, querySelectorAll: () => [mockInsightLabel, mockProtectedLabel] }];
+		return [];
+	},
+};
+installTheme({ enabled: true, vars: { "--wl-primary": "#2563EB" } });
+assert.ok(styleObj && !/(^|\n)a,\s*\.text-primary\b/.test(styleObj.textContent), "theme.js must not inject unscoped `a { color: ... }` rule");
+cleanupTheme();
+
+const { applySpaTitle, applySpaSidebarLabel } = await import("../public/js/modules/spa_overrides.js");
+const v033Cfg = {
+	product_name: "Acme",
+	browser_title_format: "{app} · {brand}",
+	apps: { raven: { is_active: true, custom_title: "Connect" }, insights: { is_active: true, custom_title: "Intelligence" } },
+};
+globalThis.document.title = "| Acme";
+applySpaTitle(v033Cfg, "raven", v033Cfg.apps.raven);
+assert.equal(globalThis.document.title, "Connect · Acme", "Leading-separator title '| Acme' must normalize to 'Connect · Acme'");
+
+globalThis.document.title = "| Insights";
+applySpaTitle(v033Cfg, "insights", v033Cfg.apps.insights);
+assert.equal(globalThis.document.title, "Intelligence · Acme", "Leading-separator title '| Insights' must normalize to 'Intelligence · Acme'");
+
+globalThis.document.title = "Workbooks | Insights";
+applySpaTitle(v033Cfg, "insights", v033Cfg.apps.insights);
+assert.equal(globalThis.document.title, "Workbooks | Intelligence", "Trailing upstream suffix must still rewrite cleanly");
+
+applySpaSidebarLabel(v033Cfg, "insights", v033Cfg.apps.insights);
+assert.equal(mockInsightLabel.textContent, "Intelligence", "Insights sidebar header brand label must rewrite to 'Intelligence'");
+assert.equal(mockProtectedLabel.textContent, "Insights", "Protected table/editor cell must NEVER be rewritten");
+assert.equal(getJsAdapter("helpdesk").skip_global_text_replacer, true, "Helpdesk must skip global text replacer to protect ticket subjects/replies");
+assert.equal(getJsAdapter("crm").skip_global_text_replacer, true, "CRM must skip global text replacer to protect leads/deals/notes");
+assert.equal(getJsAdapter("insights").skip_global_text_replacer, true, "Insights must skip global text replacer to protect SQL/dashboards");
+assert.equal(getJsAdapter("lms").skip_global_text_replacer, true, "LMS must skip global text replacer to protect courses/lessons");
+globalThis.document = prevDoc3;
+
 console.log("test_js_overrides.mjs: ALL PASSED");

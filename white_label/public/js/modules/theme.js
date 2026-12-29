@@ -103,7 +103,9 @@ function buildComponentRules(vars) {
 	}
 	if (vars["--wl-primary"]) {
 		rules.push(`.btn-primary, .btn-primary:focus { background-color: var(--wl-primary) !important; border-color: var(--wl-primary) !important; }`);
-		rules.push(`a, .text-primary { color: var(--wl-link, var(--wl-primary)); }`);
+		// Do NOT override global `a` tags: unscoped `a { color: ... }` bleeds into
+		// dark-background cards (e.g. LMS `text-white` course thumbnails) and SPA sidebar navs.
+		rules.push(`.text-primary, .wl-link, a.btn-link, .form-control-static a.underline { color: var(--wl-link, var(--wl-primary)); }`);
 	}
 	if (vars["--wl-secondary"]) {
 		rules.push(`.wl-secondary, .nav-tabs .nav-link.active { border-bottom-color: var(--wl-secondary); }`);

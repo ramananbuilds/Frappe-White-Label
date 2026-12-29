@@ -83,8 +83,8 @@ class _FakeDoc:
 
 
 class TestV030Adapters(unittest.TestCase):
-	def test_version_is_032(self):
-		self.assertEqual(wl_version, "0.3.2")
+	def test_version_is_033(self):
+		self.assertEqual(wl_version, "0.3.3")
 
 	def test_all_builtin_adapters_registered_with_generic_fallback(self):
 		expected = {
@@ -442,7 +442,7 @@ class TestV030ContentProtectionAndDiagnostics(unittest.TestCase):
 			mock.patch.object(frappe.db, "get_single_value", return_value="Meridian"),
 		):
 			diag = wl_api_apps.diagnose()
-		self.assertEqual(diag["version"], "0.3.2")
+		self.assertEqual(diag["version"], "0.3.3")
 		by_name = {a["app_name"]: a for a in diag["apps"]}
 		self.assertEqual(by_name["insights"]["frontend_framework"], "vue")
 		self.assertEqual(by_name["raven"]["frontend_framework"], "react")

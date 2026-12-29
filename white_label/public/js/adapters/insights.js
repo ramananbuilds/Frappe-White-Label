@@ -27,7 +27,9 @@ export const insightsAdapter = {
 	logo_match: (src) => isInsightsBrandLogoSrc(src),
 	upstream_logo_paths: ["/assets/insights/frontend/insights-logo.png"],
 	label_aliases: ["insights", "frappe insights", "intelligence"],
-	protected_selectors: [".cm-editor", ".cm-content", "[data-insights-query]"],
+	protected_selectors: [".cm-editor", ".cm-content", "[data-insights-query]", "table", "[role='grid']", "[data-testid='query-result']"],
 	supports_setup_scrub: false,
 	supports_promo_scrub: false,
+	// Protect SQL queries, workbook/dashboard titles, and query output tables from global body text replacement.
+	skip_global_text_replacer: true,
 };
