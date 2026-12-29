@@ -881,15 +881,24 @@ def _collect_all_referenced_urls(global_cfg: dict, apps_cfg: dict, pending_cfg: 
 	return refs
 
 
-def _cleanup_unreferenced_files(file_paths: list[str], active_refs: set[str]) -> list[str]:
-	"""Delete newly introduced profile files ONLY if nothing still references them."""
+def _cleanup_unreferenced_files(file_paths: list[str], active_refs: set[str]) -> tuple[list[str], list[str]]:
+	"""Delete newly introduced profile files ONLY if nothing still references them.
+	Returns (removed_urls, removal_errors) so failures are observable instead of swallowed."""
 	import frappe
 
 	removed: list[str] = []
+	errors: list[str] = []
+	if not file_paths:
+		return removed, errors
 	try:
 		allowed_dir = os.path.normpath(frappe.get_site_path("public", "files", "wl-profiles")) + os.sep
-	except Exception:
-		return removed
+	except Exception as exc:
+		msg = f"file_cleanup_path_error: {exc}"
+		try:
+			frappe.log_error(title="white_label.profiles cleanup error", message=msg)
+		except Exception:
+			pass
+		return removed, [msg]
 	for fp in file_paths or []:
 		norm = os.path.normpath(fp)
 		if not norm.startswith(allowed_dir):
@@ -901,9 +910,14 @@ def _cleanup_unreferenced_files(file_paths: list[str], active_refs: set[str]) ->
 			if os.path.isfile(norm):
 				os.remove(norm)
 				removed.append(url)
-		except Exception:
-			pass
-	return removed
+		except Exception as exc:
+			msg = f"file_remove_failed({url}): {exc}"
+			errors.append(msg)
+			try:
+				frappe.log_error(title="white_label.profiles file remove failed", message=msg)
+			except Exception:
+				pass
+	return removed, errors
 
 
 def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> dict:
@@ -1075,8 +1089,9 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 		raise RuntimeError(f"Profile apply failed and was rolled back: {exc}") from exc
 
 
-def _collect_external_file_refs() -> set[str]:
-	"""Return any `/files/wl-profiles/...` URLs referenced by Frappe `File` records or other docs."""
+def _collect_external_file_refs() -> tuple[set[str], str | None]:
+	"""Return (`refs`, `error`). If the lookup fails, return a non-None `error` so rollback
+	refuses to delete potentially shared asset files instead of swallowing the failure."""
 	import frappe
 
 	refs: set[str] = set()
@@ -1089,9 +1104,14 @@ def _collect_external_file_refs() -> set[str]:
 		for url in rows or []:
 			if isinstance(url, str) and url.strip():
 				refs.add(url.strip())
-	except Exception:
-		pass
-	return refs
+		return refs, None
+	except Exception as exc:
+		msg = f"external_file_ref_lookup_failed: {exc}"
+		try:
+			frappe.log_error(title="white_label.profiles ref lookup failed", message=msg)
+		except Exception:
+			pass
+		return refs, msg
 
 
 def rollback_profile() -> dict:
@@ -1215,18 +1235,33 @@ def rollback_profile() -> dict:
 	except Exception as exc:
 		errors.append(f"pending_meta_restore_failed: {exc}")
 
-	# 5. Remove newly created profile asset files ONLY if unreferenced across ALL live state & File DocTypes
+	# 5. Remove newly created profile asset files ONLY if unreferenced across ALL live state & File DocTypes.
+	# Fail SAFE: if reference collection fails, skip deletion and surface the error!
 	cur_global_now, cur_apps_now = _extract_current_state()
+	pending_lookup_err: str | None = None
 	try:
 		cur_pending_now = get_pending_profile_defaults()
-	except Exception:
+	except Exception as exc:
 		cur_pending_now = prev_pending
-	active_refs = (
-		_collect_all_referenced_urls(cur_global_now, cur_apps_now, cur_pending_now)
-		| _collect_all_referenced_urls(prev_branding, prev_apps, prev_pending)
-		| _collect_external_file_refs()
-	)
-	removed_files = _cleanup_unreferenced_files(snap.get("created_files") or [], active_refs)
+		pending_lookup_err = f"pending_ref_lookup_failed: {exc}"
+		errors.append(pending_lookup_err)
+
+	ext_refs, ext_ref_err = _collect_external_file_refs()
+	if ext_ref_err:
+		errors.append(ext_ref_err)
+
+	removed_files: list[str] = []
+	if ext_ref_err or pending_lookup_err:
+		# Do NOT delete any file when we cannot prove it is unreferenced!
+		pass
+	else:
+		active_refs = (
+			_collect_all_referenced_urls(cur_global_now, cur_apps_now, cur_pending_now)
+			| _collect_all_referenced_urls(prev_branding, prev_apps, prev_pending)
+			| ext_refs
+		)
+		removed_files, cleanup_errs = _cleanup_unreferenced_files(snap.get("created_files") or [], active_refs)
+		errors.extend(cleanup_errs)
 
 	if not errors:
 		frappe.db.set_default(ROLLBACK_KEY, "")

@@ -523,6 +523,38 @@ class TestStage3A1OverridePreservationAndHardening(unittest.TestCase):
 				for fn in wl_profiles.ALLOWED_APP_ASSET_FIELDS:
 					self.assertTrue(str(crm_exp.get(fn, "")).startswith("assets/"), f"{fn} missing in export")
 
+	def test_rollback_skips_file_delete_when_external_ref_lookup_fails(self):
+		"""Fail-safe: if File DocType lookup throws during rollback, NEVER delete potentially shared assets!"""
+		from contextlib import ExitStack
+		from unittest.mock import patch
+
+		png = _png_bytes((20, 80, 200, 255))
+		buf = io.BytesIO()
+		with zipfile.ZipFile(buf, "w") as zf:
+			zf.writestr("manifest.json", json.dumps({"schema_version": "1.0", "profile_id": "rb-safe"}))
+			zf.writestr("branding.json", json.dumps({"brand_name": "SafeBrand", "global_logo": "assets/logo.png"}))
+			zf.writestr("applications.json", "{}")
+			zf.writestr("assets/logo.png", png)
+
+		with tempfile.TemporaryDirectory() as tmp:
+			env = _SiteEnv(tmp, ["frappe", "erpnext"])
+			with ExitStack() as st:
+				_enter_all(st, env.patches())
+				applied = wl_profiles.apply_profile(buf.getvalue(), preserve_overrides=False)
+				self.assertTrue(applied["applied"])
+				logo_url = env.wls.global_logo
+				self.assertTrue(logo_url.startswith("/files/wl-profiles/"))
+				asset_path = os.path.join(tmp, "public", "files", "wl-profiles", os.path.basename(logo_url))
+				self.assertTrue(os.path.isfile(asset_path))
+
+				# Force external ref lookup failure during rollback
+				st.enter_context(patch.object(wl_profiles, "_collect_external_file_refs", return_value=(set(), "db_error")))
+				rb = wl_profiles.rollback_profile()
+				self.assertFalse(rb["restored"])
+				self.assertTrue(any("db_error" in e for e in rb["errors"]))
+				self.assertEqual(rb["removed_files"], [])
+				self.assertTrue(os.path.isfile(asset_path))
+
 
 if __name__ == "__main__":
 	unittest.main()
