@@ -27,6 +27,7 @@ import {
 	swapInlineBrandSvg,
 } from "./logo_map";
 import { buildLabelAliasMap } from "../adapters/registry";
+import { isProtectedElement } from "../adapters/shared";
 
 const _LABEL_ALIAS_MAP = buildLabelAliasMap();
 
@@ -492,7 +493,7 @@ function applyLogos(config) {
 
 	// 2. Desktop icons & app dock use the 5-tier SQUARE icon priority (never wide horizontal logo!).
 	document.querySelectorAll(".desktop-icon img, .app-icon img, .app-dock img, .app-switcher-menu img").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img)) return;
 		const appKey = resolveDeskIconAppKey(img, config);
 		const currentSrc = img.getAttribute("src") || "";
 		// Never overwrite an already-resolved custom app icon with a generic monogram when appKey is unknown.
@@ -513,7 +514,7 @@ function applyLogos(config) {
 
 	// 3. Replace remaining upstream switcher images by target-key using square icon priority.
 	document.querySelectorAll("img[src]").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img)) return;
 		if (img.closest && img.closest(".navbar-brand, .splash")) return;
 		const appKey = img.getAttribute("src") ? (() => {
 			const mapped = resolveLogoForSrc(config, img.getAttribute("src"));

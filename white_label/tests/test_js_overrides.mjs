@@ -294,4 +294,14 @@ assert.ok(GLOBAL_PROTECTED_SELECTORS.includes("[data-message-id]"), "Raven messa
 assert.ok(GLOBAL_PROTECTED_SELECTORS.includes(".lms-certificate"), "LMS certificates must be protected");
 assert.ok(GLOBAL_PROTECTED_SELECTORS.includes("[data-doctype^='Loan ']"), "Lending loan forms must be protected");
 
+// 11. Regression (Stage 3A.1): isProtectedElement enforces global + per-adapter extraSelectors.
+const { isProtectedElement } = await import("../public/js/adapters/shared.js");
+const mockElWithClosest = (matched) => ({
+	nodeType: 1,
+	closest: (sel) => (matched.some((m) => sel.includes(m)) ? {} : null),
+});
+assert.equal(isProtectedElement(mockElWithClosest([".cm-editor"])), true, "Global protected SQL editor must match");
+assert.equal(isProtectedElement(mockElWithClosest([".custom-protected-zone"]), [".custom-protected-zone"]), true, "Extra adapter protected selector must match");
+assert.equal(isProtectedElement(mockElWithClosest(["nav"])), false, "Navigation chrome must remain brandable");
+
 console.log("test_js_overrides.mjs: ALL PASSED");

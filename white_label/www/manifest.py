@@ -174,7 +174,20 @@ class ManifestPageRenderer(BaseRenderer):
 		return (self.path or "").strip("/") in _MANIFEST_PATHS
 
 	def render(self) -> Response:
-		payload = _build_manifest_payload(app_name=_app_from_path(self.path))
+		app = _app_from_path(self.path)
+		if app:
+			try:
+				installed = set(frappe.get_installed_apps() or [])
+				if installed and app not in installed:
+					return Response(
+						json.dumps({"error": f"Application '{app}' is not installed on this site."}),
+						status=404,
+						mimetype="application/json",
+						headers={"Cache-Control": "no-cache", "Vary": "Host"},
+					)
+			except Exception:
+				pass
+		payload = _build_manifest_payload(app_name=app)
 		return Response(
 			json.dumps(payload, indent=2),
 			status=200,

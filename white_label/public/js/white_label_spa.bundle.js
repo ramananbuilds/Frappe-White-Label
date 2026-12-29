@@ -36,15 +36,17 @@ async function start() {
 	installSpaOverrides(config, spaPrefix);
 
 	const activeAdapter = getJsAdapterForPrefix(spaPrefix);
+	const extraProtected = (activeAdapter && activeAdapter.protected_selectors) || [];
 	if (!activeAdapter || !activeAdapter.skip_global_text_replacer) {
 		installTextReplacer(getMergedTextReplacementsForSpa(config, spaPrefix), {
 			scan_text_nodes: config.text_policy?.scan_text_nodes,
 			scan_attributes: config.text_policy?.scan_attributes,
 			scan_titles_and_meta: config.text_policy?.scan_titles_and_meta,
+			protected_selectors: extraProtected,
 		});
 	}
 
-	installLinkBlocker(config.url_policy || {});
+	installLinkBlocker(config.url_policy || {}, { protected_selectors: extraProtected });
 
 	const css = (config.advanced && config.advanced.custom_css) || "";
 	ensureStyleTag("custom", css);

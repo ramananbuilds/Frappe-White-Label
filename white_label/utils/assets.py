@@ -3,6 +3,8 @@ from __future__ import annotations
 import mimetypes
 from urllib.parse import quote, unquote, urlparse, urlunparse
 
+from white_label.adapters.registry import get_all_upstream_logo_paths as _get_logo_paths
+
 DEFAULT_FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg"
 DEFAULT_BRAND_NAME = ""
 
@@ -39,8 +41,6 @@ UPSTREAM_SUPPORT_LABELS = frozenset({
 
 # Observed switcher asset paths mapped to their target app technical key,
 # sourced from the declarative adapter registry.
-from white_label.adapters.registry import get_all_upstream_logo_paths as _get_logo_paths
-
 SWITCHER_IMAGE_APP_MAP: dict[str, str] = _get_logo_paths(include_external=False)
 
 _MIME_BY_EXT = {

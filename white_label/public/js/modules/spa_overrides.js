@@ -27,7 +27,7 @@ import {
 	swapInlineBrandSvg,
 } from "./logo_map";
 import { getJsAdapter, getJsAdapterForPrefix } from "../adapters/registry";
-import { swapMatchingBrandImages } from "../adapters/shared";
+import { isProtectedElement, swapMatchingBrandImages } from "../adapters/shared";
 
 let spaObserver = null;
 let currentSpaContext = null;
@@ -72,9 +72,9 @@ function findMatchingApp(config, spaPrefix) {
 	return [null, null];
 }
 
-function isBrandLogoContainer(svg) {
+function isBrandLogoContainer(svg, extraProtected) {
 	if (!svg || !svg.closest) return false;
-	if (svg.closest(".ql-editor, article, [data-wl-skip], [data-wl-legal]")) return false;
+	if (isProtectedElement(svg, extraProtected) || svg.closest("article")) return false;
 	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup']");
 	if (inChrome) return true;
 	const onSetupPage = typeof window !== "undefined" && window.location && window.location.pathname.includes("/setup");
@@ -158,8 +158,9 @@ export function scrubDashboardPromotions(root, config, appName) {
 
 	// Hide Frappe CRM's upstream "Install Insights" upsell button on the Dashboard header
 	// (InstallInsightsButton.vue) without touching Refresh, Edit, or other controls.
+	const extraProt = (appName && getJsAdapter(appName)?.protected_selectors) || [];
 	root.querySelectorAll("button, [role='button'], a").forEach((el) => {
-		if (el.closest && el.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(el, extraProt)) return;
 		const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
 		if (!txt || txt.length > 40) return;
 		if (/^install\s+insights$/i.test(txt)) {
@@ -174,17 +175,20 @@ function applySpaBrandLogos(config, appName, appCfg) {
 	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
 	const spa = (appCfg && appCfg.spa) || {};
 
+	const adapter = getJsAdapter(appName);
+	const extraProt = (adapter && adapter.protected_selectors) || [];
+
 	// 1. Replace configured explicit CSS selectors (tagName checked case-insensitively).
 	(spa.logo_replace || []).filter(isValidCssSelector).forEach((sel) => {
 		try {
 			document.querySelectorAll(sel).forEach((el) => {
-				if (el.closest && el.closest("[data-wl-skip]")) return;
+				if (isProtectedElement(el, extraProt)) return;
 				const tag = (el.tagName || "").toLowerCase();
 				if (tag === "img") {
 					const mapped = resolveLogoForSrc(config, el.getAttribute("src"));
 					const target = mapped || spaLogo;
 					if (el.getAttribute("src") !== target) el.setAttribute("src", target);
-				} else if (tag === "svg" && isBrandLogoContainer(el)) {
+				} else if (tag === "svg" && isBrandLogoContainer(el, extraProt)) {
 					swapInlineBrandSvg(el, spaLogo, brandLabel);
 				}
 			});
@@ -194,11 +198,10 @@ function applySpaBrandLogos(config, appName, appCfg) {
 	});
 
 	// 2. Scoped inline SVG & brand-image replacement driven by the active JS adapter.
-	const adapter = getJsAdapter(appName);
 	if (adapter) {
 		for (const vb of adapter.inline_svg_viewboxes || []) {
 			document.querySelectorAll(`svg[viewBox="${vb}"]`).forEach((svg) => {
-				if (!isBrandLogoContainer(svg)) return;
+				if (!isBrandLogoContainer(svg, extraProt)) return;
 				swapInlineBrandSvg(svg, spaLogo, brandLabel);
 			});
 		}
@@ -209,7 +212,7 @@ function applySpaBrandLogos(config, appName, appCfg) {
 
 	// 3. Map every switcher icon across BOTH CRM and Helpdesk Apps menus by target key.
 	document.querySelectorAll("img[src]").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img, extraProt)) return;
 		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
 		if (mapped && img.getAttribute("src") !== mapped) {
 			img.setAttribute("src", mapped);
@@ -262,7 +265,7 @@ function scrubSpaMenus(root, config, appCfg) {
 		try {
 			const targets = root.querySelectorAll ? root.querySelectorAll(sel) : [];
 			targets.forEach((el) => {
-				if (el.closest && el.closest("[data-wl-skip], [data-wl-legal]")) return;
+				if (isProtectedElement(el)) return;
 				el.style.setProperty("display", "none", "important");
 			});
 		} catch (e) {
@@ -280,6 +283,7 @@ export function replaceSpaLogos(selectors, logoUrl) {
 	list.filter(isValidCssSelector).forEach((sel) => {
 		try {
 			document.querySelectorAll(sel).forEach((el) => {
+				if (isProtectedElement(el)) return;
 				const tag = (el.tagName || "").toLowerCase();
 				if (tag === "img") {
 					if (el.getAttribute("src") !== logoUrl) el.setAttribute("src", logoUrl);

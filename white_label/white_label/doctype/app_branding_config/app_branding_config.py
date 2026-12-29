@@ -43,6 +43,8 @@ class AppBrandingConfig(Document):
 
 	def on_update(self):
 		frappe.cache().delete_key("white_label:bootinfo")
+		if not getattr(self, "_wl_profile_apply", False):
+			self._record_admin_field_provenance()
 		try:
 			from white_label.utils.image_optimize import get_optimized_asset_url
 
@@ -50,6 +52,41 @@ class AppBrandingConfig(Document):
 				get_optimized_asset_url(self.custom_logo, kind="icon", generate=True)
 			if self.custom_favicon:
 				get_optimized_asset_url(self.custom_favicon, kind="favicon", generate=True)
+		except Exception:
+			pass
+
+	def _record_admin_field_provenance(self) -> None:
+		try:
+			from white_label.inheritance import (
+				STATE_CLEARED,
+				STATE_DISABLED,
+				STATE_OVERRIDE,
+				get_field_meta,
+				set_field_meta,
+				set_field_state,
+			)
+			from white_label.profiles import ALLOWED_APP_FIELDS, APP_BOOL_FIELDS
+
+			prev = self.get_doc_before_save() if hasattr(self, "get_doc_before_save") else None
+			if prev is None or not self.app_name:
+				return
+			meta = get_field_meta()
+			dirty = False
+			app_key = str(self.app_name).strip().lower()
+			for field in ALLOWED_APP_FIELDS:
+				old_v = getattr(prev, field, None)
+				new_v = getattr(self, field, None)
+				if old_v == new_v:
+					continue
+				if field in APP_BOOL_FIELDS and int(bool(new_v)) == 0:
+					set_field_state(meta, "app", field, STATE_DISABLED, app_name=app_key)
+				elif new_v in (None, ""):
+					set_field_state(meta, "app", field, STATE_CLEARED, app_name=app_key)
+				else:
+					set_field_state(meta, "app", field, STATE_OVERRIDE, app_name=app_key)
+				dirty = True
+			if dirty:
+				set_field_meta(meta)
 		except Exception:
 			pass
 

@@ -41,11 +41,19 @@ doc_events = {
 	},
 }
 
-# Override Frappe's /manifest.json so PWA installs use the configured brand.
+# Override Frappe's /manifest.json and per-app /wl-manifest-<app>.json routes so
+# PWA installs use the configured brand.
 page_renderer = ["white_label.www.manifest.ManifestPageRenderer"]
 website_route_rules = [
 	{"from_route": "/manifest.json", "to_route": "manifest"},
 	{"from_route": "/wl-manifest.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-crm.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-helpdesk.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-hrms.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-wiki.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-insights.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-raven.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-lms.json", "to_route": "manifest"},
 ]
 
 # Lifecycle (includes automatic discovery when OTHER apps are installed/removed)

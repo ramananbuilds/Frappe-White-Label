@@ -43,9 +43,12 @@ export function matchesPrefix(path, prefix) {
 	return p === base || p.startsWith(base + "/");
 }
 
-export function isProtectedElement(el) {
+export function isProtectedElement(el, extraSelectors) {
 	if (!el || el.nodeType !== 1) return false;
-	const sel = GLOBAL_PROTECTED_SELECTORS.join(",");
+	const combined = Array.isArray(extraSelectors) && extraSelectors.length
+		? [...GLOBAL_PROTECTED_SELECTORS, ...extraSelectors]
+		: GLOBAL_PROTECTED_SELECTORS;
+	const sel = combined.join(",");
 	try {
 		return Boolean(el.closest && el.closest(sel));
 	} catch (e) {

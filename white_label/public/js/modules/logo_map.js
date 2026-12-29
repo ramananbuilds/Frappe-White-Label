@@ -1,6 +1,7 @@
 // Shared helpers for asset validation, switcher app-key mapping,
 // upstream URL/support detection, and safe CSS selector checks.
 import { buildSwitcherLogoMap } from "../adapters/registry";
+import { isProtectedElement } from "../adapters/shared";
 
 export const FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg";
 
@@ -332,7 +333,7 @@ export function removeWlStyles(prefix) {
  * (preserving Vue's virtual DOM ownership) and inserts/updates a sibling <img>.
  */
 export function swapInlineBrandSvg(svg, logoUrl, altText) {
-	if (!svg || !logoUrl || !svg.parentNode) return false;
+	if (!svg || !logoUrl || !svg.parentNode || isProtectedElement(svg)) return false;
 	const existing = svg.nextElementSibling;
 	if (existing && existing.dataset && existing.dataset.wlBrandReplacement === "1") {
 		if (existing.getAttribute("src") !== logoUrl) existing.setAttribute("src", logoUrl);

@@ -150,6 +150,8 @@ class WhiteLabelSettings(Document):
 
 	def on_update(self):
 		frappe.cache().delete_key(CACHE_KEY)
+		if not getattr(self, "_wl_profile_apply", False):
+			self._record_admin_field_provenance()
 		# Distinguish intentional admin opt-out from missing/legacy migrated zero.
 		if int(getattr(self, "hide_promotional_integrations", 1) or 0) == 0:
 			_set_default(_KEY_PROMO_OPT_OUT, "1")
@@ -163,6 +165,40 @@ class WhiteLabelSettings(Document):
 		else:
 			self.restore_persistent_settings()
 		self._invalidate_text_rules()
+
+	def _record_admin_field_provenance(self) -> None:
+		try:
+			from white_label.inheritance import (
+				STATE_CLEARED,
+				STATE_DISABLED,
+				STATE_OVERRIDE,
+				get_field_meta,
+				set_field_meta,
+				set_field_state,
+			)
+			from white_label.profiles import ALLOWED_GLOBAL_FIELDS, GLOBAL_BOOL_FIELDS
+
+			prev = self.get_doc_before_save() if hasattr(self, "get_doc_before_save") else None
+			if prev is None:
+				return
+			meta = get_field_meta()
+			dirty = False
+			for field in ALLOWED_GLOBAL_FIELDS:
+				old_v = getattr(prev, field, None)
+				new_v = getattr(self, field, None)
+				if old_v == new_v:
+					continue
+				if field in GLOBAL_BOOL_FIELDS and int(bool(new_v)) == 0:
+					set_field_state(meta, "global", field, STATE_DISABLED)
+				elif new_v in (None, ""):
+					set_field_state(meta, "global", field, STATE_CLEARED)
+				else:
+					set_field_state(meta, "global", field, STATE_OVERRIDE)
+				dirty = True
+			if dirty:
+				set_field_meta(meta)
+		except Exception:
+			pass
 
 	def _sync_wiki_welcome_demo(self) -> None:
 		try:

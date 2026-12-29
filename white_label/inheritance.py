@@ -1,4 +1,4 @@
-"""Explicit branding inheritance resolution semantics.
+"""Explicit branding inheritance resolution semantics & field provenance tracking.
 
 Effective priority (highest to lowest):
 1. Explicit application-specific override (App Branding Config when active)
@@ -7,10 +7,12 @@ Effective priority (highest to lowest):
 4. Generic White Label fallback (monogram / neutral fallback asset)
 5. Native upstream behavior (when disabled or explicitly opted out)
 
-Every resolved field includes its source tag:
-  "override" | "site_inherited" | "profile_default" | "fallback" | "disabled" | "unset"
+Tracked per-field provenance states stored in `wl:branding_field_meta`:
+  "unconfigured" | "default" | "profile" | "override" | "disabled" | "cleared"
 """
 from __future__ import annotations
+
+import json
 
 from white_label.adapters.registry import get_adapter
 from white_label.utils.assets import DEFAULT_FALLBACK_LOGO, safe_public_asset_url
@@ -22,9 +24,79 @@ SOURCE_FALLBACK = "fallback"
 SOURCE_DISABLED = "disabled"
 SOURCE_UNSET = "unset"
 
+STATE_UNCONFIGURED = "unconfigured"
+STATE_DEFAULT = "default"
+STATE_PROFILE = "profile"
+STATE_OVERRIDE = "override"
+STATE_DISABLED = "disabled"
+STATE_CLEARED = "cleared"
+
+PROTECTED_STATES = frozenset({STATE_OVERRIDE, STATE_DISABLED, STATE_CLEARED})
+FIELD_META_KEY = "wl:branding_field_meta"
+
+
+def get_field_meta() -> dict:
+	"""Return `{ 'global': {field: state}, 'apps': {app: {field: state}} }`."""
+	try:
+		import frappe
+
+		raw = frappe.db.get_default(FIELD_META_KEY)
+		if not raw:
+			return {"global": {}, "apps": {}}
+		parsed = json.loads(raw) if isinstance(raw, str) else raw
+		if not isinstance(parsed, dict):
+			return {"global": {}, "apps": {}}
+		return {
+			"global": dict(parsed.get("global") or {}),
+			"apps": {str(k): dict(v or {}) for k, v in (parsed.get("apps") or {}).items()},
+		}
+	except Exception:
+		return {"global": {}, "apps": {}}
+
+
+def set_field_meta(meta: dict) -> None:
+	import frappe
+
+	clean = {
+		"global": dict((meta or {}).get("global") or {}),
+		"apps": {str(k): dict(v or {}) for k, v in ((meta or {}).get("apps") or {}).items() if v},
+	}
+	frappe.db.set_default(FIELD_META_KEY, json.dumps(clean, sort_keys=True))
+
+
+def get_field_state(meta: dict | None, scope: str, field: str, *, app_name: str | None = None) -> str:
+	if not isinstance(meta, dict):
+		return STATE_UNCONFIGURED
+	if scope == "global":
+		return str((meta.get("global") or {}).get(field) or STATE_UNCONFIGURED)
+	if scope == "app" and app_name:
+		return str(((meta.get("apps") or {}).get(app_name) or {}).get(field) or STATE_UNCONFIGURED)
+	return STATE_UNCONFIGURED
+
+
+def set_field_state(meta: dict, scope: str, field: str, state: str, *, app_name: str | None = None) -> None:
+	if scope == "global":
+		meta.setdefault("global", {})[field] = state
+	elif scope == "app" and app_name:
+		meta.setdefault("apps", {}).setdefault(app_name, {})[field] = state
+
+
+def is_protected_override(meta: dict | None, scope: str, field: str, cur_val, *, app_name: str | None = None) -> bool:
+	"""Return True when a field must be preserved under `preserve_overrides=True`.
+
+	Properly preserves explicit `0` (disabled) and `""` (cleared) values, while
+	allowing `"profile"`-managed and `"default"`/`"unconfigured"` fields to upgrade!
+	"""
+	state = get_field_state(meta, scope, field, app_name=app_name)
+	if state in PROTECTED_STATES:
+		return True
+	if state in (STATE_PROFILE, STATE_DEFAULT):
+		return False
+	# Untracked legacy row: preserve explicit non-empty values conservatively.
+	return cur_val not in (None, "")
+
 
 def _resolve_chain(*candidates: tuple[str, object]) -> tuple[object, str]:
-	"""Return the first non-empty `(value, source)` tuple, or `(None, 'unset')`."""
 	for source, val in candidates:
 		if val is None:
 			continue

@@ -1,30 +1,47 @@
 """Versioned, security-hardened branding profile import, export, preview, and rollback.
 
-Format: self-contained ZIP archive (schema_version = "1.0") containing:
-- manifest.json       (metadata, schema_version, asset checksums)
+Format: self-contained deterministic ZIP archive (schema_version = "1.0"):
+- manifest.json       (metadata, schema_version, asset checksums/dimensions/MIME, missing_assets)
 - branding.json       (allow-listed global White Label Settings fields)
-- applications.json   (allow-listed per-app App Branding Config defaults)
-- assets/<...>        (validated raster image assets: PNG, JPEG, WebP, GIF, ICO)
+- applications.json   (allow-listed per-app App Branding Config defaults + pending apps)
+- assets/<sha16>.ext  (deduplicated validated raster images: PNG, JPEG, WebP, GIF, ICO)
 
-Strictly treats imported archives as untrusted input:
-- Blocks path traversal, symlinks, executables, scripts, HTML, and unknown fields.
-- Never exports or imports credentials, tokens, cookies, users, or business data.
-- Supports `preserve_overrides=True`, rollback snapshots, and pending defaults for
-  supported applications installed at a later date.
+Security & correctness guarantees:
+- Treats imported archives as untrusted input (path traversal, symlinks, duplicate entries,
+  archive size/count/ratio limits, magic bytes, Pillow dimensions, SHA-256 verification,
+  strict field allow-lists, strict field types, URL/CSS/selector checks, forbidden keys).
+- True portable export: bundles local public `/files/...` assets referenced by global settings,
+  installed apps, AND pending defaults; NEVER reads `/private/` files or fetches remote URLs.
+- Complete rollback: restores global settings, existing app rows, deletes newly created app rows,
+  restores pending defaults + field provenance metadata, and removes newly introduced profile
+  assets ONLY when unreferenced elsewhere. No-op imports never overwrite the rollback snapshot.
+- Explicit override preservation: distinguishes unconfigured/default/profile vs explicit admin
+  override/disabled(0)/cleared("") via `wl:branding_field_meta`.
 """
 from __future__ import annotations
 
 import hashlib
 import io
 import json
+import mimetypes
 import os
 import posixpath
 import re
 import stat
 import zipfile
 from datetime import datetime, timezone
+from urllib.parse import unquote, urlparse
+
+from white_label.inheritance import (
+	STATE_PROFILE,
+	get_field_meta,
+	is_protected_override,
+	set_field_meta,
+	set_field_state,
+)
 
 SCHEMA_VERSION = "1.0"
+MAX_RAW_ZIP_BYTES = 30 * 1024 * 1024  # 30 MB
 MAX_ARCHIVE_FILES = 100
 MAX_SINGLE_FILE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_TOTAL_UNCOMPRESSED_BYTES = 25 * 1024 * 1024  # 25 MB
@@ -32,36 +49,23 @@ MAX_COMPRESSION_RATIO = 100
 MAX_IMAGE_DIMENSION = 4096
 
 ROLLBACK_KEY = "wl:profile_rollback_snapshot"
+_DETERMINISTIC_ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 
 ALLOWED_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
+_EXT_BY_FORMAT = {"png": ".png", "jpeg": ".jpg", "webp": ".webp", "gif": ".gif", "ico": ".ico"}
+_MIME_BY_FORMAT = {
+	"png": "image/png",
+	"jpeg": "image/jpeg",
+	"webp": "image/webp",
+	"gif": "image/gif",
+	"ico": "image/x-icon",
+}
 FORBIDDEN_EXTS = frozenset({
 	".exe", ".dll", ".so", ".dylib", ".bat", ".cmd", ".ps1", ".sh",
 	".py", ".js", ".mjs", ".cjs", ".ts", ".php", ".rb", ".pl", ".html", ".htm", ".xml", ".svg", ".svgz",
 })
 
-# Explicit allow-list for global White Label Settings fields.
-# Note: `extra_app_include_js`, `extra_app_include_css`, `custom_css` intentionally excluded!
-ALLOWED_GLOBAL_FIELDS = frozenset({
-	"brand_name",
-	"product_name",
-	"company_name",
-	"tagline",
-	"browser_title_format",
-	"support_email",
-	"support_url",
-	"docs_url",
-	"website_url",
-	"global_logo",
-	"square_icon",
-	"dark_logo",
-	"login_logo",
-	"navbar_logo",
-	"global_favicon",
-	"pwa_icon",
-	"splash_image",
-	"login_background",
-	"email_logo",
-	"print_logo",
+GLOBAL_BOOL_FIELDS = frozenset({
 	"hide_about_dialog",
 	"hide_help_menu",
 	"hide_setup_wizard",
@@ -73,6 +77,41 @@ ALLOWED_GLOBAL_FIELDS = frozenset({
 	"allow_telemetry_prompts",
 	"hide_flow_utility",
 	"theme_enabled",
+	"url_policy_enabled",
+	"text_replacement_enabled",
+	"scan_attributes",
+	"scan_text_nodes",
+	"scan_titles_and_meta",
+	"email_branding_enabled",
+	"pdf_branding_enabled",
+	"sync_otp_issuer",
+	"pwa_manifest_enabled",
+})
+
+ALLOWED_GLOBAL_ASSET_FIELDS = frozenset({
+	"global_logo",
+	"square_icon",
+	"dark_logo",
+	"login_logo",
+	"navbar_logo",
+	"global_favicon",
+	"pwa_icon",
+	"splash_image",
+	"login_background",
+	"email_logo",
+	"print_logo",
+})
+
+ALLOWED_GLOBAL_FIELDS = GLOBAL_BOOL_FIELDS | ALLOWED_GLOBAL_ASSET_FIELDS | frozenset({
+	"brand_name",
+	"product_name",
+	"company_name",
+	"tagline",
+	"browser_title_format",
+	"support_email",
+	"support_url",
+	"docs_url",
+	"website_url",
 	"primary_color",
 	"secondary_color",
 	"text_color",
@@ -100,39 +139,10 @@ ALLOWED_GLOBAL_FIELDS = frozenset({
 	"navbar_height",
 	"sidebar_width",
 	"extra_css_variables",
-	"url_policy_enabled",
-	"text_replacement_enabled",
-	"scan_attributes",
-	"scan_text_nodes",
-	"scan_titles_and_meta",
-	"email_branding_enabled",
-	"pdf_branding_enabled",
-	"sync_otp_issuer",
-	"pwa_manifest_enabled",
 })
 
-ALLOWED_GLOBAL_ASSET_FIELDS = frozenset({
-	"global_logo",
-	"square_icon",
-	"dark_logo",
-	"login_logo",
-	"navbar_logo",
-	"global_favicon",
-	"pwa_icon",
-	"splash_image",
-	"login_background",
-	"email_logo",
-	"print_logo",
-})
-
-ALLOWED_APP_FIELDS = frozenset({
+APP_BOOL_FIELDS = frozenset({
 	"is_active",
-	"custom_title",
-	"custom_publisher",
-	"custom_description",
-	"custom_logo",
-	"custom_favicon",
-	"custom_home_route",
 	"hide_about",
 	"hide_help",
 	"hide_setup_wizard",
@@ -140,16 +150,23 @@ ALLOWED_APP_FIELDS = frozenset({
 	"hide_module_in_apps_screen",
 	"hide_in_navbar",
 	"is_spa",
-	"spa_route_prefix",
 	"spa_inject_bundle",
+})
+
+ALLOWED_APP_ASSET_FIELDS = frozenset({"custom_logo", "custom_favicon"})
+
+ALLOWED_APP_FIELDS = APP_BOOL_FIELDS | ALLOWED_APP_ASSET_FIELDS | frozenset({
+	"custom_title",
+	"custom_publisher",
+	"custom_description",
+	"custom_home_route",
+	"spa_route_prefix",
 	"spa_hide_about_selectors",
 	"spa_hide_help_selectors",
 	"spa_hide_onboarding_selectors",
 	"spa_hide_extra_selectors",
 	"spa_logo_replace_selectors",
 })
-
-ALLOWED_APP_ASSET_FIELDS = frozenset({"custom_logo", "custom_favicon"})
 
 ALLOWED_URL_FIELDS = frozenset({
 	"support_url",
@@ -169,7 +186,6 @@ _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 
 
 def _detect_image_format(data: bytes) -> str | None:
-	"""Verify image magic bytes directly (never trust file extensions alone)."""
 	if not data or len(data) < 4:
 		return None
 	if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -183,6 +199,21 @@ def _detect_image_format(data: bytes) -> str | None:
 	if data.startswith(b"\x00\x00\x01\x00"):
 		return "ico"
 	return None
+
+
+def _inspect_image_dimensions(data: bytes) -> tuple[int | None, int | None, str | None]:
+	try:
+		from PIL import Image
+
+		with Image.open(io.BytesIO(data)) as im:
+			w, h = im.size
+			if w <= 0 or h <= 0 or w > MAX_IMAGE_DIMENSION or h > MAX_IMAGE_DIMENSION:
+				return w, h, f"Image dimensions out of allowed range: {w}x{h}"
+			return w, h, None
+	except ImportError:
+		return None, None, None
+	except Exception as exc:
+		return None, None, f"Corrupt image: {exc}"
 
 
 def _is_safe_archive_path(name: str) -> bool:
@@ -246,12 +277,27 @@ def _check_forbidden_keys(obj, prefix: str = "") -> list[str]:
 	return errors
 
 
+def _check_field_type(val, *, is_bool: bool, label: str) -> str | None:
+	if val is None:
+		return None
+	if is_bool:
+		if isinstance(val, bool) or val in (0, 1):
+			return None
+		return f"Expected boolean (0/1/true/false) for {label}, got {type(val).__name__}."
+	if not isinstance(val, str):
+		return f"Expected string for {label}, got {type(val).__name__}."
+	return None
+
+
 def _parse_archive(zip_bytes: bytes) -> tuple[dict | None, dict[str, bytes], list[str], list[str]]:
-	"""Safely read and validate an untrusted profile ZIP archive."""
 	errors: list[str] = []
 	warnings: list[str] = []
 	assets: dict[str, bytes] = {}
 	docs: dict[str, dict] = {}
+	seen_paths: set[str] = set()
+
+	if len(zip_bytes) > MAX_RAW_ZIP_BYTES:
+		return None, {}, [f"Archive exceeds maximum raw size ({len(zip_bytes)} > {MAX_RAW_ZIP_BYTES})."], []
 
 	try:
 		zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
@@ -271,30 +317,33 @@ def _parse_archive(zip_bytes: bytes) -> tuple[dict | None, dict[str, bytes], lis
 				continue
 			if name.endswith("/"):
 				continue
-			# Reject symlinks inside ZIP (Unix external_attr upper 16 bits)
+			norm = posixpath.normpath(name)
+			if norm in seen_paths:
+				errors.append(f"Duplicate archive entry rejected: {norm!r}")
+				continue
+			seen_paths.add(norm)
+
 			mode = (info.external_attr >> 16) & 0xFFFF
 			if mode and stat.S_ISLNK(mode):
 				errors.append(f"Symlink entry rejected: {name!r}")
 				continue
 			if info.file_size > MAX_SINGLE_FILE_BYTES:
-				errors.append(f"File too large: {name} ({info.file_size} bytes > {MAX_SINGLE_FILE_BYTES})")
+				errors.append(f"File too large: {norm} ({info.file_size} bytes > {MAX_SINGLE_FILE_BYTES})")
 				continue
 			total_size += info.file_size
 			if total_size > MAX_TOTAL_UNCOMPRESSED_BYTES:
 				errors.append(f"Archive uncompressed size exceeds limit ({MAX_TOTAL_UNCOMPRESSED_BYTES} bytes).")
 				break
 			if info.compress_size > 0 and (info.file_size / info.compress_size) > MAX_COMPRESSION_RATIO:
-				errors.append(f"Suspicious compression ratio (zip bomb guard) on: {name}")
+				errors.append(f"Suspicious compression ratio (zip bomb guard) on: {norm}")
 				continue
 
-			norm = posixpath.normpath(name)
 			_, ext = os.path.splitext(norm)
 			ext = ext.lower()
 
 			if norm in ("manifest.json", "branding.json", "applications.json"):
 				try:
-					raw = zf.read(info)
-					parsed = json.loads(raw.decode("utf-8"))
+					parsed = json.loads(zf.read(info).decode("utf-8"))
 					if not isinstance(parsed, dict):
 						errors.append(f"{norm} must contain a JSON object.")
 					else:
@@ -313,18 +362,9 @@ def _parse_archive(zip_bytes: bytes) -> tuple[dict | None, dict[str, bytes], lis
 				if not fmt:
 					errors.append(f"Invalid or spoofed image magic bytes in: {norm}")
 					continue
-				try:
-					from PIL import Image
-
-					with Image.open(io.BytesIO(data)) as im:
-						w, h = im.size
-						if w <= 0 or h <= 0 or w > MAX_IMAGE_DIMENSION or h > MAX_IMAGE_DIMENSION:
-							errors.append(f"Image dimensions out of allowed range for {norm}: {w}x{h}")
-							continue
-				except ImportError:
-					pass
-				except Exception as exc:
-					errors.append(f"Corrupt image file {norm}: {exc}")
+				_, _, dim_err = _inspect_image_dimensions(data)
+				if dim_err:
+					errors.append(f"{norm}: {dim_err}")
 					continue
 				assets[norm] = data
 			else:
@@ -336,20 +376,38 @@ def _parse_archive(zip_bytes: bytes) -> tuple[dict | None, dict[str, bytes], lis
 	for req in ("manifest.json", "branding.json", "applications.json"):
 		if req not in docs:
 			errors.append(f"Missing required file: {req}")
+	if errors:
+		return None, assets, errors, warnings
+
+	# Verify declared SHA-256 checksums for every manifest asset entry
+	manifest_assets = docs["manifest.json"].get("assets") or []
+	if isinstance(manifest_assets, list):
+		for entry in manifest_assets:
+			if not isinstance(entry, dict):
+				continue
+			ap = entry.get("path")
+			expected_sha = (entry.get("sha256") or "").strip().lower()
+			if ap and ap in assets and expected_sha:
+				actual_sha = hashlib.sha256(assets[ap]).hexdigest().lower()
+				if actual_sha != expected_sha:
+					errors.append(f"Checksum mismatch for {ap}: expected {expected_sha}, got {actual_sha}")
 
 	if errors:
 		return None, assets, errors, warnings
 
-	bundle = {
-		"manifest": docs["manifest.json"],
-		"branding": docs["branding.json"],
-		"applications": docs["applications.json"],
-	}
-	return bundle, assets, errors, warnings
+	return (
+		{
+			"manifest": docs["manifest.json"],
+			"branding": docs["branding.json"],
+			"applications": docs["applications.json"],
+		},
+		assets,
+		errors,
+		warnings,
+	)
 
 
 def validate_profile(source: bytes | dict) -> dict:
-	"""Validate a branding profile (ZIP bytes or dict bundle) thoroughly."""
 	warnings: list[str] = []
 	errors: list[str] = []
 	assets: dict[str, bytes] = {}
@@ -373,13 +431,14 @@ def validate_profile(source: bytes | dict) -> dict:
 	if ver != SCHEMA_VERSION:
 		errors.append(f"Unsupported schema_version {ver!r} (expected {SCHEMA_VERSION!r}).")
 
-	# Reject forbidden secret/credential/code keys anywhere in payload
 	errors.extend(_check_forbidden_keys(bundle))
 
-	# Validate global fields
 	for key, val in branding.items():
 		if key not in ALLOWED_GLOBAL_FIELDS:
 			errors.append(f"Disallowed global branding field: {key!r}")
+			continue
+		if terr := _check_field_type(val, is_bool=(key in GLOBAL_BOOL_FIELDS), label=f"branding.{key}"):
+			errors.append(terr)
 			continue
 		if key in ALLOWED_URL_FIELDS and isinstance(val, str) and val.strip():
 			if not _is_safe_url(val, allow_external=True):
@@ -396,7 +455,6 @@ def validate_profile(source: bytes | dict) -> dict:
 			if not _HEX_COLOR_RE.match(val.strip()):
 				warnings.append(f"Non-hex color format in branding.{key}: {val!r}")
 
-	# Validate per-application fields
 	for app_key, app_cfg in applications.items():
 		if not _SAFE_APP_KEY_RE.match(str(app_key)):
 			errors.append(f"Invalid application key: {app_key!r}")
@@ -407,6 +465,9 @@ def validate_profile(source: bytes | dict) -> dict:
 		for field, val in app_cfg.items():
 			if field not in ALLOWED_APP_FIELDS:
 				errors.append(f"Disallowed app field: applications.{app_key}.{field}")
+				continue
+			if terr := _check_field_type(val, is_bool=(field in APP_BOOL_FIELDS), label=f"applications.{app_key}.{field}"):
+				errors.append(terr)
 				continue
 			if field in ALLOWED_URL_FIELDS and isinstance(val, str) and val.strip():
 				if not _is_safe_url(val, allow_external=(field != "custom_home_route")):
@@ -435,60 +496,205 @@ def validate_profile(source: bytes | dict) -> dict:
 	}
 
 
+def _read_public_local_asset(url: str) -> tuple[bytes | None, str | None, str | None]:
+	"""Read a public local `/files/...` asset safely. Never reads `/private/` or remote URLs."""
+	import frappe
+
+	if not url or not isinstance(url, str):
+		return None, None, "empty"
+	raw = url.strip()
+	parsed = urlparse(raw)
+	if parsed.scheme in ("http", "https"):
+		return None, None, "external_not_fetched"
+	path = unquote(parsed.path or "")
+	if path.lower().startswith("/private/"):
+		return None, None, "private_blocked"
+	if not path.startswith("/files/"):
+		return None, None, "non_local_public"
+	rel = path[len("/files/"):].lstrip("/")
+	if not rel or ".." in rel.split("/") or "\\" in rel:
+		return None, None, "unsafe_path"
+	try:
+		base = os.path.normpath(frappe.get_site_path("public", "files"))
+		full = os.path.normpath(os.path.join(base, rel))
+		if not full.startswith(base + os.sep):
+			return None, None, "path_escape"
+		if not os.path.isfile(full):
+			return None, None, "missing_file"
+		if os.path.islink(full):
+			return None, None, "symlink_blocked"
+		size = os.path.getsize(full)
+		if size > MAX_SINGLE_FILE_BYTES:
+			return None, None, "too_large"
+		_, ext = os.path.splitext(full)
+		if ext.lower() in FORBIDDEN_EXTS:
+			return None, None, "forbidden_ext"
+		with open(full, "rb") as f:
+			data = f.read()
+		fmt = _detect_image_format(data)
+		if not fmt:
+			return None, None, "invalid_image_magic"
+		return data, fmt, None
+	except Exception as exc:
+		return None, None, f"read_error:{exc}"
+
+
 def _extract_current_state() -> tuple[dict, dict]:
-	"""Read current allow-listed White Label Settings & App Branding Config values."""
+	"""Read current allow-listed White Label Settings & App Branding Config values (preserving explicit 0)."""
 	import frappe
 
 	branding: dict = {}
-	try:
-		wls = frappe.get_cached_doc("White Label Settings")
-		for field in sorted(ALLOWED_GLOBAL_FIELDS):
-			val = getattr(wls, field, None)
-			if val not in (None, ""):
-				branding[field] = val
-	except Exception:
-		pass
+	wls = frappe.get_cached_doc("White Label Settings")
+	for field in sorted(ALLOWED_GLOBAL_FIELDS):
+		val = getattr(wls, field, None)
+		if val is None or val == "":
+			continue
+		if field in GLOBAL_BOOL_FIELDS:
+			branding[field] = int(bool(val))
+		else:
+			branding[field] = val
 
 	apps: dict[str, dict] = {}
-	try:
-		rows = frappe.get_all("App Branding Config", pluck="name")
-		for name in sorted(rows or []):
-			doc = frappe.get_doc("App Branding Config", name)
-			entry: dict = {}
-			for field in sorted(ALLOWED_APP_FIELDS):
-				val = getattr(doc, field, None)
-				if val not in (None, ""):
-					entry[field] = val
-			if entry:
-				apps[doc.app_name] = entry
-	except Exception:
-		pass
+	rows = frappe.get_all("App Branding Config", pluck="name")
+	for name in sorted(rows or []):
+		doc = frappe.get_doc("App Branding Config", name)
+		entry: dict = {}
+		for field in sorted(ALLOWED_APP_FIELDS):
+			val = getattr(doc, field, None)
+			if val is None or val == "":
+				continue
+			if field in APP_BOOL_FIELDS:
+				entry[field] = int(bool(val))
+			else:
+				entry[field] = val
+		if entry:
+			apps[doc.app_name] = entry
 	return branding, apps
 
 
-def export_profile(*, profile_id: str = "exported-profile", profile_name: str | None = None, description: str = "") -> bytes:
-	"""Export current site branding configuration as a sanitized self-contained ZIP."""
+def _collect_portable_assets(
+	branding: dict,
+	apps: dict[str, dict],
+) -> tuple[dict, dict[str, dict], dict[str, bytes], list[dict], list[dict]]:
+	"""Collect, verify, and deduplicate local public assets, rewriting references to `assets/<sha16>.<ext>`."""
+	out_branding = dict(branding)
+	out_apps = {k: dict(v) for k, v in apps.items()}
+	assets_by_path: dict[str, bytes] = {}
+	sha_to_path: dict[str, str] = {}
+	manifest_assets: list[dict] = []
+	missing_assets: list[dict] = []
+
+	def _bundle_url(url: str, ref_label: str) -> str:
+		if not url or not isinstance(url, str):
+			return url
+		raw = url.strip()
+		if raw.startswith("assets/"):
+			return raw
+		if raw.lower().startswith("/private/"):
+			missing_assets.append({"field": ref_label, "url": "[redacted-private-file]", "reason": "private_blocked"})
+			return ""
+		data, fmt, err = _read_public_local_asset(raw)
+		if err or data is None or fmt is None:
+			if err in ("external_not_fetched", "non_local_public"):
+				return raw
+			missing_assets.append({"field": ref_label, "url": raw, "reason": err or "unreadable"})
+			return ""
+		w, h, dim_err = _inspect_image_dimensions(data)
+		if dim_err:
+			missing_assets.append({"field": ref_label, "url": raw, "reason": dim_err})
+			return ""
+		digest = hashlib.sha256(data).hexdigest()
+		if digest in sha_to_path:
+			return sha_to_path[digest]
+		ext = _EXT_BY_FORMAT.get(fmt, ".png")
+		rel = f"assets/{digest[:16]}{ext}"
+		sha_to_path[digest] = rel
+		assets_by_path[rel] = data
+		manifest_assets.append({
+			"path": rel,
+			"sha256": digest,
+			"mime_type": _MIME_BY_FORMAT.get(fmt) or mimetypes.guess_type(rel)[0] or "application/octet-stream",
+			"size_bytes": len(data),
+			"width": w,
+			"height": h,
+		})
+		return rel
+
+	for field in sorted(ALLOWED_GLOBAL_ASSET_FIELDS):
+		if field in out_branding and out_branding[field]:
+			rewritten = _bundle_url(out_branding[field], f"branding.{field}")
+			if rewritten:
+				out_branding[field] = rewritten
+			else:
+				out_branding.pop(field, None)
+
+	for app_name in sorted(out_apps.keys()):
+		cfg = out_apps[app_name]
+		for field in sorted(ALLOWED_APP_ASSET_FIELDS):
+			if field in cfg and cfg[field]:
+				rewritten = _bundle_url(cfg[field], f"applications.{app_name}.{field}")
+				if rewritten:
+					cfg[field] = rewritten
+				else:
+					cfg.pop(field, None)
+
+	manifest_assets.sort(key=lambda e: e["path"])
+	return out_branding, out_apps, assets_by_path, manifest_assets, missing_assets
+
+
+def _write_deterministic_zip_entry(zf: zipfile.ZipFile, arcname: str, data: bytes) -> None:
+	info = zipfile.ZipInfo(filename=arcname, date_time=_DETERMINISTIC_ZIP_DATE)
+	info.compress_type = zipfile.ZIP_DEFLATED
+	info.external_attr = 0o644 << 16
+	zf.writestr(info, data)
+
+
+def export_profile(
+	*,
+	profile_id: str = "exported-profile",
+	profile_name: str | None = None,
+	description: str = "",
+	include_assets: bool = True,
+	include_pending: bool = True,
+	deterministic: bool = True,
+) -> bytes:
+	"""Export current site branding configuration as a truly portable self-contained ZIP."""
 	from white_label import __version__ as wl_version
+	from white_label.discovery import get_pending_profile_defaults
 
 	branding, apps = _extract_current_state()
+	if include_pending:
+		pending = get_pending_profile_defaults()
+		for app_name, cfg in pending.items():
+			if app_name not in apps and isinstance(cfg, dict):
+				apps[app_name] = {k: v for k, v in cfg.items() if k in ALLOWED_APP_FIELDS}
+
+	if include_assets:
+		branding, apps, assets_by_path, manifest_assets, missing_assets = _collect_portable_assets(branding, apps)
+	else:
+		assets_by_path, manifest_assets, missing_assets = {}, [], []
+
 	manifest = {
 		"schema_version": SCHEMA_VERSION,
 		"profile_id": profile_id,
 		"profile_name": profile_name or branding.get("product_name") or branding.get("brand_name") or "Exported Branding Profile",
 		"description": description,
-		"created_at": datetime.now(timezone.utc).isoformat(),
+		"created_at": "2026-01-01T00:00:00+00:00" if deterministic else datetime.now(timezone.utc).isoformat(),
 		"exported_from_version": wl_version,
 		"supported_apps": sorted(apps.keys()),
-		"assets": [],
+		"assets": manifest_assets,
+		"missing_assets": missing_assets,
 		"contains_customer_data": False,
 		"sanitized": True,
 	}
 
 	buf = io.BytesIO()
 	with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-		zf.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
-		zf.writestr("branding.json", json.dumps(branding, indent=2, sort_keys=True))
-		zf.writestr("applications.json", json.dumps(apps, indent=2, sort_keys=True))
+		_write_deterministic_zip_entry(zf, "manifest.json", json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"))
+		_write_deterministic_zip_entry(zf, "branding.json", json.dumps(branding, indent=2, sort_keys=True).encode("utf-8"))
+		_write_deterministic_zip_entry(zf, "applications.json", json.dumps(apps, indent=2, sort_keys=True).encode("utf-8"))
+		for rel in sorted(assets_by_path.keys()):
+			_write_deterministic_zip_entry(zf, rel, assets_by_path[rel])
 	return buf.getvalue()
 
 
@@ -503,28 +709,45 @@ def _load_bundle_and_assets(source: bytes | dict) -> tuple[dict, dict[str, bytes
 	raise ValueError("Unsupported branding profile source type.")
 
 
-def preview_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> dict:
-	"""Compute exact diff and skipped/pending apps without modifying site state."""
-	import frappe
+def _asset_checksum_map(source: bytes | dict, assets: dict[str, bytes]) -> dict[str, str]:
+	out: dict[str, str] = {}
+	for rel, raw in assets.items():
+		digest = hashlib.sha256(raw).hexdigest()[:16]
+		_, ext = os.path.splitext(rel)
+		out[rel] = f"/files/wl-profiles/{digest}{ext.lower()}"
+	return out
 
-	validation = validate_profile(source)
-	if not validation["valid"]:
-		return {"valid": False, "errors": validation["errors"], "warnings": validation["warnings"]}
 
-	bundle, _ = _load_bundle_and_assets(source)
-	incoming_global = bundle.get("branding") or {}
-	incoming_apps = bundle.get("applications") or {}
+def _plan_changes(
+	incoming_global: dict,
+	incoming_apps: dict[str, dict],
+	cur_global: dict,
+	cur_apps: dict[str, dict],
+	installed: set[str],
+	prev_pending: dict[str, dict],
+	field_meta: dict,
+	*,
+	preserve_overrides: bool,
+	asset_url_map: dict[str, str] | None = None,
+) -> dict:
+	url_map = asset_url_map or {}
 
-	cur_global, cur_apps = _extract_current_state()
-	installed = set(frappe.get_installed_apps() or [])
+	def _resolve_val(field: str, val):
+		if isinstance(val, str) and val in url_map:
+			return url_map[val]
+		return val
 
 	global_changes: dict[str, dict] = {}
 	preserved_global: list[str] = []
-	for key, val in incoming_global.items():
+	for key, raw_val in sorted(incoming_global.items()):
+		val = _resolve_val(key, raw_val)
 		cur_val = cur_global.get(key)
-		if cur_val == val:
+		if key in GLOBAL_BOOL_FIELDS and cur_val is not None:
+			if int(bool(cur_val)) == int(bool(val)):
+				continue
+		elif cur_val == val:
 			continue
-		if preserve_overrides and cur_val not in (None, ""):
+		if preserve_overrides and is_protected_override(field_meta, "global", key, cur_val):
 			preserved_global.append(key)
 			continue
 		global_changes[key] = {"from": cur_val, "to": val}
@@ -532,21 +755,28 @@ def preview_profile(source: bytes | dict, *, preserve_overrides: bool = True) ->
 	app_changes: dict[str, dict] = {}
 	preserved_apps: dict[str, list[str]] = {}
 	skipped_uninstalled: list[str] = []
-	pending_defaults: dict[str, dict] = {}
+	pending_changes: dict[str, dict] = {}
 
-	for app_name, cfg in incoming_apps.items():
+	for app_name in sorted(incoming_apps.keys()):
+		cfg = incoming_apps[app_name]
 		if app_name not in installed:
 			skipped_uninstalled.append(app_name)
-			pending_defaults[app_name] = dict(cfg)
+			resolved_cfg = {k: _resolve_val(k, v) for k, v in cfg.items()}
+			if prev_pending.get(app_name) != resolved_cfg:
+				pending_changes[app_name] = resolved_cfg
 			continue
 		cur_cfg = cur_apps.get(app_name) or {}
 		diff: dict[str, dict] = {}
 		kept: list[str] = []
-		for field, val in cfg.items():
+		for field, raw_val in sorted(cfg.items()):
+			val = _resolve_val(field, raw_val)
 			cur_val = cur_cfg.get(field)
-			if cur_val == val:
+			if field in APP_BOOL_FIELDS and cur_val is not None:
+				if int(bool(cur_val)) == int(bool(val)):
+					continue
+			elif cur_val == val:
 				continue
-			if preserve_overrides and cur_val not in (None, "", 0):
+			if app_name in cur_apps and preserve_overrides and is_protected_override(field_meta, "app", field, cur_val, app_name=app_name):
 				kept.append(field)
 				continue
 			diff[field] = {"from": cur_val, "to": val}
@@ -556,19 +786,58 @@ def preview_profile(source: bytes | dict, *, preserve_overrides: bool = True) ->
 			preserved_apps[app_name] = kept
 
 	return {
-		"valid": True,
-		"warnings": validation["warnings"],
 		"global_changes": global_changes,
-		"preserved_global_overrides": sorted(preserved_global),
+		"preserved_global_overrides": preserved_global,
 		"app_changes": app_changes,
 		"preserved_app_overrides": preserved_apps,
-		"skipped_uninstalled_apps": sorted(skipped_uninstalled),
-		"pending_defaults_count": len(pending_defaults),
+		"skipped_uninstalled_apps": skipped_uninstalled,
+		"pending_changes": pending_changes,
 	}
 
 
-def _persist_asset_bytes(rel_path: str, data: bytes) -> str:
-	"""Save a validated profile image into public/files/wl-profiles/ with content hash."""
+def preview_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> dict:
+	import frappe
+
+	from white_label.discovery import get_pending_profile_defaults
+
+	validation = validate_profile(source)
+	if not validation["valid"]:
+		return {"valid": False, "errors": validation["errors"], "warnings": validation["warnings"]}
+
+	bundle, assets = _load_bundle_and_assets(source)
+	url_map = _asset_checksum_map(source, assets)
+	cur_global, cur_apps = _extract_current_state()
+	installed = set(frappe.get_installed_apps() or [])
+	prev_pending = get_pending_profile_defaults()
+	field_meta = get_field_meta()
+
+	plan = _plan_changes(
+		bundle.get("branding") or {},
+		bundle.get("applications") or {},
+		cur_global,
+		cur_apps,
+		installed,
+		prev_pending,
+		field_meta,
+		preserve_overrides=preserve_overrides,
+		asset_url_map=url_map,
+	)
+	manifest = bundle.get("manifest") or {}
+	return {
+		"valid": True,
+		"schema_version": manifest.get("schema_version"),
+		"profile_id": manifest.get("profile_id"),
+		"profile_name": manifest.get("profile_name"),
+		"missing_assets": manifest.get("missing_assets") or [],
+		"warnings": validation["warnings"],
+		**plan,
+		"pending_defaults_count": len(plan["skipped_uninstalled_apps"]),
+		"is_no_op": not (plan["global_changes"] or plan["app_changes"] or plan["pending_changes"]),
+	}
+
+
+def _persist_asset_bytes(rel_path: str, data: bytes) -> tuple[str, str | None]:
+	"""Save a validated profile image into `public/files/wl-profiles/`. Returns `(url, created_path_or_None)`."""
 	import frappe
 
 	digest = hashlib.sha256(data).hexdigest()[:16]
@@ -577,39 +846,60 @@ def _persist_asset_bytes(rel_path: str, data: bytes) -> str:
 	base = frappe.get_site_path("public", "files", "wl-profiles")
 	os.makedirs(base, exist_ok=True)
 	target = os.path.join(base, fname)
+	created_path = None
 	if not os.path.isfile(target):
 		tmp = target + ".tmp"
 		with open(tmp, "wb") as f:
 			f.write(data)
 		os.replace(tmp, target)
-	return f"/files/wl-profiles/{fname}"
+		created_path = target
+	return f"/files/wl-profiles/{fname}", created_path
 
 
-def _resolve_incoming_assets(bundle: dict, assets: dict[str, bytes]) -> tuple[dict, dict]:
-	"""Replace relative `assets/...` references with persisted `/files/wl-profiles/...` URLs."""
-	global_cfg = dict(bundle.get("branding") or {})
-	apps_cfg = {k: dict(v) for k, v in (bundle.get("applications") or {}).items()}
-	if not assets:
-		return global_cfg, apps_cfg
-
-	saved_urls: dict[str, str] = {}
-	for rel, raw in assets.items():
-		saved_urls[rel] = _persist_asset_bytes(rel, raw)
-
+def _collect_all_referenced_urls(global_cfg: dict, apps_cfg: dict, pending_cfg: dict) -> set[str]:
+	refs: set[str] = set()
 	for field in ALLOWED_GLOBAL_ASSET_FIELDS:
 		val = global_cfg.get(field)
-		if isinstance(val, str) and val in saved_urls:
-			global_cfg[field] = saved_urls[val]
-	for cfg in apps_cfg.values():
-		for field in ALLOWED_APP_ASSET_FIELDS:
-			val = cfg.get(field)
-			if isinstance(val, str) and val in saved_urls:
-				cfg[field] = saved_urls[val]
-	return global_cfg, apps_cfg
+		if isinstance(val, str) and val.strip():
+			refs.add(val.strip())
+	for source in (apps_cfg, pending_cfg):
+		for cfg in (source or {}).values():
+			if not isinstance(cfg, dict):
+				continue
+			for field in ALLOWED_APP_ASSET_FIELDS:
+				val = cfg.get(field)
+				if isinstance(val, str) and val.strip():
+					refs.add(val.strip())
+	return refs
+
+
+def _cleanup_unreferenced_files(file_paths: list[str], active_refs: set[str]) -> list[str]:
+	"""Delete newly introduced profile files ONLY if nothing still references them."""
+	import frappe
+
+	removed: list[str] = []
+	try:
+		allowed_dir = os.path.normpath(frappe.get_site_path("public", "files", "wl-profiles")) + os.sep
+	except Exception:
+		return removed
+	for fp in file_paths or []:
+		norm = os.path.normpath(fp)
+		if not norm.startswith(allowed_dir):
+			continue
+		url = f"/files/wl-profiles/{os.path.basename(norm)}"
+		if url in active_refs:
+			continue
+		try:
+			if os.path.isfile(norm):
+				os.remove(norm)
+				removed.append(url)
+		except Exception:
+			pass
+	return removed
 
 
 def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> dict:
-	"""Validate and apply a branding profile idempotently with rollback snapshot."""
+	"""Validate and apply a branding profile atomically with complete rollback snapshot."""
 	import frappe
 
 	from white_label.boot import clear_cache
@@ -620,87 +910,150 @@ def apply_profile(source: bytes | dict, *, preserve_overrides: bool = True) -> d
 		return {"applied": False, "errors": validation["errors"], "warnings": validation["warnings"]}
 
 	bundle, assets = _load_bundle_and_assets(source)
-	global_cfg, apps_cfg = _resolve_incoming_assets(bundle, assets)
-
-	# Save rollback snapshot BEFORE any mutation
-	prev_global, prev_apps = _extract_current_state()
+	cur_global, cur_apps = _extract_current_state()
+	installed = set(frappe.get_installed_apps() or [])
 	prev_pending = get_pending_profile_defaults()
-	frappe.db.set_default(
-		ROLLBACK_KEY,
-		json.dumps({"branding": prev_global, "applications": prev_apps, "pending": prev_pending}, sort_keys=True),
+	prev_meta = get_field_meta()
+
+	planned_urls = _asset_checksum_map(source, assets)
+	plan = _plan_changes(
+		bundle.get("branding") or {},
+		bundle.get("applications") or {},
+		cur_global,
+		cur_apps,
+		installed,
+		prev_pending,
+		prev_meta,
+		preserve_overrides=preserve_overrides,
+		asset_url_map=planned_urls,
 	)
 
-	installed = set(frappe.get_installed_apps() or [])
+	# Repeated no-op imports MUST NOT destroy the last meaningful rollback point!
+	if not (plan["global_changes"] or plan["app_changes"] or plan["pending_changes"]):
+		return {
+			"applied": True,
+			"no_op": True,
+			"updated_global_fields": [],
+			"updated_apps": [],
+			"created_apps": [],
+			"skipped_uninstalled_apps": plan["skipped_uninstalled_apps"],
+			"pending_defaults_saved": sorted(prev_pending.keys()),
+			"preserved_overrides": {
+				"global": plan["preserved_global_overrides"],
+				"apps": plan["preserved_app_overrides"],
+			},
+			"warnings": validation["warnings"],
+			"has_rollback": bool(frappe.db.get_default(ROLLBACK_KEY)),
+		}
+
+	created_files: list[str] = []
+	created_apps: list[str] = []
 	updated_global: list[str] = []
 	updated_apps: list[str] = []
-	skipped_uninstalled: list[str] = []
-	preserved_overrides: dict[str, list[str]] = {"global": [], "apps": {}}
 
-	wls = frappe.get_doc("White Label Settings")
-	dirty_wls = False
-	for field, val in global_cfg.items():
-		cur_val = getattr(wls, field, None)
-		if cur_val == val:
-			continue
-		if preserve_overrides and cur_val not in (None, ""):
-			preserved_overrides["global"].append(field)
-			continue
-		setattr(wls, field, val)
-		updated_global.append(field)
-		dirty_wls = True
-	if dirty_wls:
-		wls.save(ignore_permissions=True)
+	# Persist assets & capture exact snapshot BEFORE mutating DB docs
+	try:
+		url_map: dict[str, str] = {}
+		for rel, raw in sorted(assets.items()):
+			url, created_path = _persist_asset_bytes(rel, raw)
+			url_map[rel] = url
+			if created_path:
+				created_files.append(created_path)
 
-	# Merge pending defaults for uninstalled apps so future installs inherit automatically
-	new_pending = dict(prev_pending)
-	for app_name, cfg in apps_cfg.items():
-		if app_name not in installed:
-			skipped_uninstalled.append(app_name)
-			new_pending[app_name] = dict(cfg)
-			continue
-		if frappe.db.exists("App Branding Config", app_name):
-			doc = frappe.get_doc("App Branding Config", app_name)
-		else:
-			doc = frappe.new_doc("App Branding Config")
-			doc.app_name = app_name
-		dirty_app = False
-		kept: list[str] = []
-		for field, val in cfg.items():
-			cur_val = getattr(doc, field, None)
-			if cur_val == val:
-				continue
-			is_new_doc = bool(doc.is_new()) if hasattr(doc, "is_new") else False
-			if preserve_overrides and not is_new_doc and cur_val not in (None, "", 0):
-				kept.append(field)
-				continue
-			setattr(doc, field, val)
-			dirty_app = True
-		if kept:
-			preserved_overrides["apps"][app_name] = kept
-		if dirty_app:
-			if hasattr(doc, "is_new") and doc.is_new():
+		# Save complete snapshot BEFORE any DB mutation
+		snapshot = {
+			"branding": cur_global,
+			"applications": cur_apps,
+			"created_apps": [],
+			"pending": prev_pending,
+			"meta": prev_meta,
+			"created_files": created_files,
+		}
+		frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
+
+		new_meta = {
+			"global": dict(prev_meta.get("global") or {}),
+			"apps": {k: dict(v) for k, v in (prev_meta.get("apps") or {}).items()},
+		}
+
+		if plan["global_changes"]:
+			wls = frappe.get_doc("White Label Settings")
+			wls._wl_profile_apply = True
+			for field, diff in plan["global_changes"].items():
+				val = diff["to"]
+				if isinstance(val, str) and val in url_map:
+					val = url_map[val]
+				setattr(wls, field, int(bool(val)) if field in GLOBAL_BOOL_FIELDS else val)
+				set_field_state(new_meta, "global", field, STATE_PROFILE)
+				updated_global.append(field)
+			wls.save(ignore_permissions=True)
+
+		for app_name, diff_map in plan["app_changes"].items():
+			exists = frappe.db.exists("App Branding Config", app_name)
+			if exists:
+				doc = frappe.get_doc("App Branding Config", app_name)
+			else:
+				doc = frappe.new_doc("App Branding Config")
+				doc.app_name = app_name
+			doc._wl_profile_apply = True
+			for field, diff in diff_map.items():
+				val = diff["to"]
+				if isinstance(val, str) and val in url_map:
+					val = url_map[val]
+				setattr(doc, field, int(bool(val)) if field in APP_BOOL_FIELDS else val)
+				set_field_state(new_meta, "app", field, STATE_PROFILE, app_name=app_name)
+			if not exists:
 				doc.insert(ignore_permissions=True)
+				created_apps.append(app_name)
 			else:
 				doc.save(ignore_permissions=True)
 			updated_apps.append(app_name)
 
-	set_pending_profile_defaults(new_pending)
-	clear_cache()
+		new_pending = dict(prev_pending)
+		for app_name, cfg in plan["pending_changes"].items():
+			resolved = {
+				k: (url_map[v] if isinstance(v, str) and v in url_map else v)
+				for k, v in cfg.items()
+			}
+			new_pending[app_name] = resolved
+		set_pending_profile_defaults(new_pending)
+		set_field_meta(new_meta)
 
-	return {
-		"applied": True,
-		"updated_global_fields": sorted(updated_global),
-		"updated_apps": sorted(updated_apps),
-		"skipped_uninstalled_apps": sorted(skipped_uninstalled),
-		"pending_defaults_saved": sorted(new_pending.keys()),
-		"preserved_overrides": preserved_overrides,
-		"warnings": validation["warnings"],
-		"has_rollback": True,
-	}
+		# Record created_apps in snapshot for complete deletion on rollback
+		snapshot["created_apps"] = created_apps
+		frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
+		clear_cache()
+
+		return {
+			"applied": True,
+			"no_op": False,
+			"updated_global_fields": sorted(updated_global),
+			"updated_apps": sorted(updated_apps),
+			"created_apps": sorted(created_apps),
+			"created_files_count": len(created_files),
+			"skipped_uninstalled_apps": plan["skipped_uninstalled_apps"],
+			"pending_defaults_saved": sorted(new_pending.keys()),
+			"preserved_overrides": {
+				"global": plan["preserved_global_overrides"],
+				"apps": plan["preserved_app_overrides"],
+			},
+			"warnings": validation["warnings"],
+			"has_rollback": True,
+		}
+	except Exception as exc:
+		# Attempt automatic rollback of partial state; do NOT swallow original error.
+		try:
+			snapshot["created_apps"] = created_apps
+			frappe.db.set_default(ROLLBACK_KEY, json.dumps(snapshot, sort_keys=True))
+			rollback_profile()
+		except Exception:
+			pass
+		raise RuntimeError(f"Profile apply failed and was rolled back: {exc}") from exc
 
 
 def rollback_profile() -> dict:
-	"""Restore site branding state from the snapshot captured before the last `apply_profile`."""
+	"""Restore global settings, existing app rows, delete created app rows, restore pending/meta,
+	and remove newly introduced profile files that are no longer referenced."""
 	import frappe
 
 	from white_label.boot import clear_cache
@@ -709,32 +1062,59 @@ def rollback_profile() -> dict:
 	raw = frappe.db.get_default(ROLLBACK_KEY)
 	if not raw:
 		return {"restored": False, "reason": "No rollback snapshot available."}
+	# Do NOT suppress corrupted snapshot errors!
 	snap = json.loads(raw) if isinstance(raw, str) else raw
+	if not isinstance(snap, dict):
+		raise ValueError("Corrupt rollback snapshot: expected JSON object.")
 
+	# 1. Restore global settings
 	wls = frappe.get_doc("White Label Settings")
+	wls._wl_profile_apply = True
 	prev_branding = snap.get("branding") or {}
 	for field in ALLOWED_GLOBAL_FIELDS:
 		if field in prev_branding:
 			setattr(wls, field, prev_branding[field])
 		elif getattr(wls, field, None) not in (None, ""):
-			setattr(wls, field, None)
+			setattr(wls, field, 0 if field in GLOBAL_BOOL_FIELDS else None)
 	wls.save(ignore_permissions=True)
 
-	restored_apps = []
+	# 2. Delete newly created App Branding Config rows
+	deleted_apps: list[str] = []
+	for app_name in snap.get("created_apps") or []:
+		if frappe.db.exists("App Branding Config", app_name):
+			frappe.delete_doc("App Branding Config", app_name, ignore_permissions=True)
+			deleted_apps.append(app_name)
+
+	# 3. Restore previously existing App Branding Config rows
+	restored_apps: list[str] = []
 	prev_apps = snap.get("applications") or {}
 	for app_name, prev_cfg in prev_apps.items():
 		if not frappe.db.exists("App Branding Config", app_name):
 			continue
 		doc = frappe.get_doc("App Branding Config", app_name)
+		doc._wl_profile_apply = True
 		for field in ALLOWED_APP_FIELDS:
 			if field in prev_cfg:
 				setattr(doc, field, prev_cfg[field])
-			elif getattr(doc, field, None) not in (None, "", 0):
-				setattr(doc, field, 0 if field.startswith(("is_", "hide_", "spa_inject")) else None)
+			elif getattr(doc, field, None) not in (None, ""):
+				setattr(doc, field, 0 if field in APP_BOOL_FIELDS else None)
 		doc.save(ignore_permissions=True)
 		restored_apps.append(app_name)
 
-	set_pending_profile_defaults(snap.get("pending") or {})
+	# 4. Restore pending defaults & provenance metadata
+	prev_pending = snap.get("pending") or {}
+	set_pending_profile_defaults(prev_pending)
+	set_field_meta(snap.get("meta") or {"global": {}, "apps": {}})
+
+	# 5. Remove newly created profile asset files ONLY if unreferenced anywhere
+	active_refs = _collect_all_referenced_urls(prev_branding, prev_apps, prev_pending)
+	removed_files = _cleanup_unreferenced_files(snap.get("created_files") or [], active_refs)
+
 	frappe.db.set_default(ROLLBACK_KEY, "")
 	clear_cache()
-	return {"restored": True, "restored_apps": sorted(restored_apps)}
+	return {
+		"restored": True,
+		"restored_apps": sorted(restored_apps),
+		"deleted_apps": sorted(deleted_apps),
+		"removed_files": sorted(removed_files),
+	}
