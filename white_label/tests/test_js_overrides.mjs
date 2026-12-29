@@ -232,8 +232,27 @@ globalThis.document = {
 	querySelectorAll: () => [],
 };
 try {
-	installTheme({ enabled: true, vars: { "--wl-primary": "#0F766E" } });
+	installTheme({
+		enabled: true,
+		vars: {
+			"--wl-primary": "#0F766E",
+			"--wl-bg": "#F5F3FF",
+			"--wl-surface": "#FFFFFF",
+			"--wl-navbar-bg": "#4C1D95",
+			"--wl-sidebar-bg": "#F5F3FF",
+		},
+	});
 	assert.ok(themeStyleEl && themeStyleEl.textContent.includes("#0F766E"), "Theme style must be applied");
+	const darkIdx = themeStyleEl.textContent.indexOf(':root:not([data-theme="dark"])');
+	assert.ok(darkIdx !== -1, "Light polarity tokens must be scoped outside data-theme=dark");
+	const neutralPart = themeStyleEl.textContent.slice(0, darkIdx);
+	const lightPart = themeStyleEl.textContent.slice(darkIdx);
+	assert.ok(neutralPart.includes("--wl-primary: #0F766E"), "Neutral accent token must stay in :root");
+	assert.ok(!neutralPart.includes("--wl-bg:"), "Light background token must NOT leak into unscoped :root");
+	assert.ok(!neutralPart.includes("--wl-surface:"), "Light surface token must NOT leak into unscoped :root");
+	assert.ok(lightPart.includes("--wl-bg: #F5F3FF"), "Light background token must apply in light mode");
+	assert.ok(lightPart.includes("--wl-surface: #FFFFFF"), "Light surface token must apply in light mode");
+	assert.ok(lightPart.includes(':root:not([data-theme="dark"]) .navbar'), "Navbar bg rule must be scoped outside dark mode");
 	cleanupTheme();
 	assert.equal(themeStyleEl, null, "cleanupTheme must remove theme style tag");
 } finally {
