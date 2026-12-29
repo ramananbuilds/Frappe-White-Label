@@ -1,21 +1,13 @@
 // Shared helpers for asset validation, switcher app-key mapping,
 // upstream URL/support detection, and safe CSS selector checks.
+import { buildSwitcherLogoMap } from "../adapters/registry";
+import { isProtectedElement } from "../adapters/shared";
 
 export const FALLBACK_LOGO = "/assets/white_label/images/white-label-logo.svg";
 
 // Observed switcher image paths mapped to their target app technical key,
-// regardless of which app hosts the menu.
-export const SWITCHER_IMAGE_MAP = {
-	"/assets/frappe/images/framework.png": "frappe",
-	"/assets/frappe/images/frappe-framework-logo.svg": "frappe",
-	"/assets/helpdesk/desk/desk.png": "frappe",
-	"/assets/erpnext/images/erpnext-logo.svg": "erpnext",
-	"/assets/hrms/images/frappe-hr-logo.svg": "hrms",
-	"/assets/crm/images/logo.svg": "crm",
-	"/assets/helpdesk/desk/favicon.svg": "helpdesk",
-	"/assets/wiki/images/frappe-wiki-logo.svg": "wiki",
-	"/assets/wiki/images/frappe-wiki-favicon.png": "wiki",
-};
+// sourced from the JS adapter registry.
+export const SWITCHER_IMAGE_MAP = buildSwitcherLogoMap();
 
 const UPSTREAM_VENDOR_HOSTS = [
 	"frappe.io",
@@ -252,12 +244,12 @@ export function generateMonogramDataUrl(brandName, bgColor) {
 export function resolveSquareIcon(config, appKey) {
 	if (!config) return FALLBACK_LOGO;
 	const appCfg = (config.apps || {})[appKey];
-	// 1. Application-specific square icon
-	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_favicon)) {
-		return appCfg.custom_favicon;
-	}
-	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_logo)) {
-		return appCfg.custom_logo;
+	// 1. Application-specific square icon (prefer true square/symbol before wide logo)
+	if (appCfg && appCfg.is_active) {
+		if (isSafeAssetUrl(appCfg.custom_square_icon)) return appCfg.custom_square_icon;
+		if (isSafeAssetUrl(appCfg.custom_compact_symbol)) return appCfg.custom_compact_symbol;
+		if (isSafeAssetUrl(appCfg.custom_favicon)) return appCfg.custom_favicon;
+		if (isSafeAssetUrl(appCfg.custom_logo)) return appCfg.custom_logo;
 	}
 	const assets = config.assets || {};
 	// 2. Configured square brand icon
@@ -274,17 +266,37 @@ export function resolveSquareIcon(config, appKey) {
 	return FALLBACK_LOGO;
 }
 
-export function resolveAppLogo(config, appKey) {
+export function resolveAppLogo(config, appKey, opts = {}) {
 	if (!config) return FALLBACK_LOGO;
+	const dark = Boolean(opts && opts.dark);
 	const appCfg = (config.apps || {})[appKey];
+	const assets = config.assets || {};
+	if (dark) {
+		if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_dark_logo)) {
+			return appCfg.custom_dark_logo;
+		}
+		if (isSafeAssetUrl(assets.dark_logo)) return assets.dark_logo;
+	}
 	if (appCfg && appCfg.is_active && isSafeAssetUrl(appCfg.custom_logo)) {
 		return appCfg.custom_logo;
 	}
-	const globalLogo = config.assets && config.assets.logo;
-	if (isSafeAssetUrl(globalLogo)) {
-		return globalLogo;
-	}
+	if (isSafeAssetUrl(assets.navbar_logo)) return assets.navbar_logo;
+	if (isSafeAssetUrl(assets.logo)) return assets.logo;
 	return FALLBACK_LOGO;
+}
+
+export function resolveCompactSymbol(config, appKey, opts = {}) {
+	if (!config) return FALLBACK_LOGO;
+	const dark = Boolean(opts && opts.dark);
+	const appCfg = (config.apps || {})[appKey];
+	if (appCfg && appCfg.is_active) {
+		if (dark && isSafeAssetUrl(appCfg.custom_dark_compact_symbol)) {
+			return appCfg.custom_dark_compact_symbol;
+		}
+		if (isSafeAssetUrl(appCfg.custom_compact_symbol)) return appCfg.custom_compact_symbol;
+		if (isSafeAssetUrl(appCfg.custom_square_icon)) return appCfg.custom_square_icon;
+	}
+	return resolveSquareIcon(config, appKey);
 }
 
 export function resolveAppKeyFromSrc(src) {
@@ -341,7 +353,7 @@ export function removeWlStyles(prefix) {
  * (preserving Vue's virtual DOM ownership) and inserts/updates a sibling <img>.
  */
 export function swapInlineBrandSvg(svg, logoUrl, altText) {
-	if (!svg || !logoUrl || !svg.parentNode) return false;
+	if (!svg || !logoUrl || !svg.parentNode || isProtectedElement(svg)) return false;
 	const existing = svg.nextElementSibling;
 	if (existing && existing.dataset && existing.dataset.wlBrandReplacement === "1") {
 		if (existing.getAttribute("src") !== logoUrl) existing.setAttribute("src", logoUrl);

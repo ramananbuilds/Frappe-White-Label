@@ -22,10 +22,13 @@ import {
 	resolveAppLogo,
 	resolveApprovedDocs,
 	resolveApprovedSupport,
+	resolveCompactSymbol,
 	resolveLogoForSrc,
 	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
+import { getJsAdapter, getJsAdapterForPrefix } from "../adapters/registry";
+import { isProtectedElement, swapMatchingBrandImages } from "../adapters/shared";
 
 let spaObserver = null;
 let currentSpaContext = null;
@@ -56,27 +59,32 @@ function findMatchingApp(config, spaPrefix) {
 			return [appName, cfg];
 		}
 	}
-	// Built-in SPA prefix fallback (covers /crm, /helpdesk, /hrms, /wiki-app, /wiki before sync runs).
-	const builtIn = { "/crm": "crm", "/helpdesk": "helpdesk", "/hrms": "hrms", "/wiki-app": "wiki", "/wiki": "wiki" };
-	for (const [p, name] of Object.entries(builtIn)) {
-		if (prefix === p || prefix.startsWith(p + "/")) {
-			return [name, ((config && config.apps) || {})[name] || { is_active: false, spa: { is_spa: true, route_prefix: p } }];
-		}
+	// Built-in SPA prefix fallback sourced from the JS adapter registry.
+	const adapter = getJsAdapterForPrefix(prefix);
+	if (adapter && adapter.app_name) {
+		return [
+			adapter.app_name,
+			((config && config.apps) || {})[adapter.app_name] || {
+				is_active: false,
+				spa: { is_spa: true, route_prefix: adapter.route_prefix || prefix },
+			},
+		];
 	}
 	return [null, null];
 }
 
-function isBrandLogoContainer(svg) {
+function isBrandLogoContainer(svg, extraProtected) {
 	if (!svg || !svg.closest) return false;
-	if (svg.closest(".ql-editor, article, [data-wl-skip], [data-wl-legal]")) return false;
+	if (isProtectedElement(svg, extraProtected) || svg.closest("article")) return false;
 	const inChrome = svg.closest("aside, nav, header, [class*='sidebar'], [class*='Sidebar'], [class*='setup'], [class*='Setup']");
 	if (inChrome) return true;
 	const onSetupPage = typeof window !== "undefined" && window.location && window.location.pathname.includes("/setup");
-	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox"))) {
+	if (onSetupPage && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox"))) {
 		return true;
 	}
+	if (svg.getAttribute("viewBox") === "0 0 80 79") return true;
 	const trigger = svg.closest("button, a");
-	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118))$/.test(svg.getAttribute("viewBox")));
+	return Boolean(trigger && svg.getAttribute("viewBox") && /^(0 0 (300 300|118 118|80 79))$/.test(svg.getAttribute("viewBox")));
 }
 
 function scrubSetupWizards(root, config, appName) {
@@ -152,8 +160,9 @@ export function scrubDashboardPromotions(root, config, appName) {
 
 	// Hide Frappe CRM's upstream "Install Insights" upsell button on the Dashboard header
 	// (InstallInsightsButton.vue) without touching Refresh, Edit, or other controls.
+	const extraProt = (appName && getJsAdapter(appName)?.protected_selectors) || [];
 	root.querySelectorAll("button, [role='button'], a").forEach((el) => {
-		if (el.closest && el.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(el, extraProt)) return;
 		const txt = (el.textContent || "").trim().replace(/\s+/g, " ");
 		if (!txt || txt.length > 40) return;
 		if (/^install\s+insights$/i.test(txt)) {
@@ -163,23 +172,50 @@ export function scrubDashboardPromotions(root, config, appName) {
 	});
 }
 
+function isDarkModeActive() {
+	if (typeof document === "undefined") return false;
+	const root = document.documentElement;
+	if (!root) return false;
+	const theme = (root.getAttribute("data-theme") || root.getAttribute("data-theme-mode") || "").toLowerCase();
+	if (theme === "dark") return true;
+	return Boolean(root.classList && root.classList.contains("dark"));
+}
+
 function applySpaBrandLogos(config, appName, appCfg) {
-	const spaLogo = resolveSquareIcon(config, appName) || resolveAppLogo(config, appName) || FALLBACK_LOGO;
+	const dark = isDarkModeActive();
+	const spaIcon = resolveSquareIcon(config, appName) || FALLBACK_LOGO;
+	const hasExplicitAppLogo = Boolean(appCfg && appCfg.is_active && (appCfg.custom_logo || appCfg.custom_dark_logo));
+	const spaHorizontal = hasExplicitAppLogo ? (resolveAppLogo(config, appName, { dark }) || spaIcon) : spaIcon;
+	const spaCompact = resolveCompactSymbol(config, appName, { dark }) || spaIcon;
+	const spaLogo = spaIcon;
 	const brandLabel = (appCfg && appCfg.is_active && appCfg.custom_title) || (config && config.product_name) || (config && config.brand_name) || "Logo";
 	const spa = (appCfg && appCfg.spa) || {};
+
+	// Automatically apply each application's primary icon as its SPA browser favicon.
+	const appFavicon = (appCfg && appCfg.is_active && (appCfg.custom_favicon || appCfg.custom_square_icon)) || spaIcon;
+	if (appFavicon && typeof document !== "undefined") {
+		document.querySelectorAll("link[rel~='icon'], link[rel='shortcut icon']").forEach((l) => {
+			if (l.getAttribute("href") !== appFavicon) l.setAttribute("href", appFavicon);
+		});
+	}
+
+	const adapter = getJsAdapter(appName);
+	const extraProt = (adapter && adapter.protected_selectors) || [];
 
 	// 1. Replace configured explicit CSS selectors (tagName checked case-insensitively).
 	(spa.logo_replace || []).filter(isValidCssSelector).forEach((sel) => {
 		try {
 			document.querySelectorAll(sel).forEach((el) => {
-				if (el.closest && el.closest("[data-wl-skip]")) return;
+				if (isProtectedElement(el, extraProt)) return;
 				const tag = (el.tagName || "").toLowerCase();
 				if (tag === "img") {
 					const mapped = resolveLogoForSrc(config, el.getAttribute("src"));
-					const target = mapped || spaLogo;
+					const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+					const isWide = Boolean(rect && rect.width > 0 && rect.height > 0 && rect.width / rect.height >= 1.8);
+					const target = mapped || (isWide ? spaHorizontal : (el.closest && el.closest("aside, [class*='sidebar']") && el.width <= 40 ? spaCompact : spaLogo));
 					if (el.getAttribute("src") !== target) el.setAttribute("src", target);
-				} else if (tag === "svg" && isBrandLogoContainer(el)) {
-					swapInlineBrandSvg(el, spaLogo, brandLabel);
+				} else if (tag === "svg" && isBrandLogoContainer(el, extraProt)) {
+					swapInlineBrandSvg(el, spaCompact, brandLabel);
 				}
 			});
 		} catch (e) {
@@ -187,57 +223,22 @@ function applySpaBrandLogos(config, appName, appCfg) {
 		}
 	});
 
-	// 2. Scoped inline SVG replacement for CRM (0 0 300 300) and Helpdesk (0 0 118 118),
-	//    including their /setup wizards and portal previews.
-	if (appName === "crm") {
-		document.querySelectorAll('svg[viewBox="0 0 300 300"], svg[viewBox="0 0 24 24"][class*="text-ink"], svg[viewBox="0 0 20 20"]').forEach((svg) => {
-			if (!isBrandLogoContainer(svg)) return;
-			if (svg.getAttribute("viewBox") !== "0 0 300 300") return;
-			swapInlineBrandSvg(svg, spaLogo, brandLabel);
-		});
-		// Also swap CRM setup purple logo icons (distinct square rounded SVG with path fill or inline img).
-		document.querySelectorAll("img[src*='crm'], img[src*='frappe']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "helpdesk") {
-		document.querySelectorAll('svg[viewBox="0 0 118 118"]').forEach((svg) => {
-			if (!isBrandLogoContainer(svg)) return;
-			swapInlineBrandSvg(svg, spaLogo, brandLabel);
-		});
-		// Helpdesk setup wizard renders a ticket brand mark inside an img or rounded box SVG.
-		document.querySelectorAll("img[src*='helpdesk'], img[src*='frappe']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "hrms") {
-		document.querySelectorAll("img[src*='hrms'], img[src*='frappe-hr']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			const src = img.getAttribute("src") || "";
-			if (/logo|icon|favicon/i.test(src) && !src.includes("/wl-cache/")) {
-				img.setAttribute("src", spaLogo);
-				img.style.objectFit = "contain";
-			}
-		});
-	} else if (appName === "wiki") {
-		document.querySelectorAll("img[src*='/wiki/images/frappe-wiki-logo'], img[src*='/wiki/images/frappe-wiki-favicon']").forEach((img) => {
-			if (img.closest && img.closest("[data-wl-skip]")) return;
-			img.setAttribute("src", spaLogo);
-			img.style.objectFit = "contain";
-		});
+	// 2. Scoped inline SVG & brand-image replacement driven by the active JS adapter.
+	if (adapter) {
+		for (const vb of adapter.inline_svg_viewboxes || []) {
+			document.querySelectorAll(`svg[viewBox="${vb}"]`).forEach((svg) => {
+				if (!isBrandLogoContainer(svg, extraProt)) return;
+				swapInlineBrandSvg(svg, spaLogo, brandLabel);
+			});
+		}
+		if (typeof adapter.logo_match === "function") {
+			swapMatchingBrandImages(document, appName, spaLogo, adapter.logo_match, extraProt);
+		}
 	}
 
 	// 3. Map every switcher icon across BOTH CRM and Helpdesk Apps menus by target key.
 	document.querySelectorAll("img[src]").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img, extraProt)) return;
 		const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
 		if (mapped && img.getAttribute("src") !== mapped) {
 			img.setAttribute("src", mapped);
@@ -290,7 +291,7 @@ function scrubSpaMenus(root, config, appCfg) {
 		try {
 			const targets = root.querySelectorAll ? root.querySelectorAll(sel) : [];
 			targets.forEach((el) => {
-				if (el.closest && el.closest("[data-wl-skip], [data-wl-legal]")) return;
+				if (isProtectedElement(el)) return;
 				el.style.setProperty("display", "none", "important");
 			});
 		} catch (e) {
@@ -308,6 +309,7 @@ export function replaceSpaLogos(selectors, logoUrl) {
 	list.filter(isValidCssSelector).forEach((sel) => {
 		try {
 			document.querySelectorAll(sel).forEach((el) => {
+				if (isProtectedElement(el)) return;
 				const tag = (el.tagName || "").toLowerCase();
 				if (tag === "img") {
 					if (el.getAttribute("src") !== logoUrl) el.setAttribute("src", logoUrl);
@@ -354,15 +356,25 @@ export function installSpaOverrides(config, spaPrefix) {
 	// Apply brand title, favicon, logos, and menu filtering immediately.
 	const customTitle = appCfg.is_active ? (appCfg.custom_title || "").trim() : "";
 	const brand = ((config.product_name || config.brand_name) || "").trim();
-	const appLabel = customTitle || ({ crm: "CRM", helpdesk: "Helpdesk", hrms: "HR", wiki: "Wiki" }[appName] || appName);
+	const adapterMeta = getJsAdapter(appName);
+	const appLabel = customTitle || (adapterMeta && adapterMeta.display_label) || appName;
 	const fmt = (config.browser_title_format || "").trim();
 	const title = fmt && brand
 		? fmt.replace(/\{app\}/g, appLabel).replace(/\{brand\}/g, brand)
 		: (customTitle || (brand ? `${appLabel} · ${brand}` : appLabel));
-	if (title && (document.title.includes("Frappe") || document.title === "Helpdesk" || document.title === "CRM" || document.title === "HR" || document.title === "Wiki")) {
+	if (
+		title &&
+		(document.title.includes("Frappe") ||
+			document.title === appLabel ||
+			["Helpdesk", "CRM", "HR", "Wiki", "Insights", "Raven", "Learning", "Lending"].includes(document.title))
+	) {
 		document.title = title;
 	}
-	const favicon = (config.assets && config.assets.favicon) || appCfg.custom_favicon || appCfg.custom_logo || (config.assets && config.assets.logo);
+	const favicon =
+		(appCfg && appCfg.is_active && (appCfg.custom_favicon || appCfg.custom_square_icon || appCfg.custom_compact_symbol)) ||
+		(config.assets && (config.assets.favicon || config.assets.square_icon)) ||
+		(appCfg && appCfg.is_active && appCfg.custom_logo) ||
+		(config.assets && config.assets.logo);
 	if (favicon) {
 		document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']").forEach((l) => {
 			if (l.getAttribute("href") !== favicon) l.setAttribute("href", favicon);

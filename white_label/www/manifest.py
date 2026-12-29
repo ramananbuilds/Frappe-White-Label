@@ -23,6 +23,7 @@ except Exception:
 		def get_data(self, as_text=False):
 			return self._body.decode("utf-8") if as_text else self._body
 
+from white_label.adapters.registry import get_manifest_apps
 from white_label.utils.assets import (
 	DEFAULT_BRAND_NAME,
 	DEFAULT_FALLBACK_LOGO,
@@ -34,30 +35,30 @@ from white_label.utils.image_optimize import get_optimized_asset_url
 
 no_cache = True
 
-_MANIFEST_PATHS = frozenset({
-	"manifest.json",
-	"wl-manifest.json",
-	"manifest",
-	"wl-manifest-crm.json",
-	"wl-manifest-helpdesk.json",
-	"wl-manifest-hrms.json",
-	"wl-manifest-wiki.json",
-})
-
-_APP_MANIFEST_DEFAULTS = {
-	"crm": {"label": "CRM", "start_url": "/crm", "scope": "/crm"},
-	"helpdesk": {"label": "Helpdesk", "start_url": "/helpdesk", "scope": "/helpdesk"},
-	"hrms": {"label": "HR", "start_url": "/hrms", "scope": "/hrms"},
-	"wiki": {"label": "Wiki", "start_url": "/wiki-app", "scope": "/wiki-app"},
-}
+_APP_MANIFEST_DEFAULTS = get_manifest_apps(include_external=False)
+_MANIFEST_PATHS = frozenset(
+	{"manifest.json", "wl-manifest.json", "manifest"}
+	| {f"wl-manifest-{app}.json" for app in _APP_MANIFEST_DEFAULTS}
+)
 
 
 def _app_from_path(path: str | None) -> str | None:
-	p = (path or "").strip("/").lower()
-	if p.startswith("wl-manifest-") and p.endswith(".json"):
-		app = p[len("wl-manifest-"):-len(".json")]
-		if app in _APP_MANIFEST_DEFAULTS:
-			return app
+	candidates = []
+	if path:
+		candidates.append(path)
+	try:
+		req = getattr(frappe.local, "request", None)
+		req_path = getattr(req, "path", None)
+		if isinstance(req_path, str) and req_path:
+			candidates.insert(0, req_path)
+	except Exception:
+		pass
+	for cand in candidates:
+		p = cand.strip("/").lower()
+		if p.startswith("wl-manifest-") and p.endswith(".json"):
+			app = p[len("wl-manifest-"):-len(".json")]
+			if app in _APP_MANIFEST_DEFAULTS:
+				return app
 	try:
 		req_app = (getattr(frappe.local, "form_dict", None) or {}).get("app")
 		if isinstance(req_app, str) and req_app.strip().lower() in _APP_MANIFEST_DEFAULTS:
@@ -71,7 +72,7 @@ def _short_name(brand: str, limit: int = 12) -> str:
 	brand = (brand or "").strip()
 	if len(brand) <= limit:
 		return brand
-	# Prefer cutting at a word boundary rather than leaving awkward fragments like "BizSmith Alp".
+	# Prefer cutting at a word boundary rather than leaving awkward fragments like "Acme Enterpr".
 	cut = brand[:limit]
 	if " " in cut and brand[limit:limit + 1] not in ("", " "):
 		word_cut = cut.rsplit(" ", 1)[0].strip()
@@ -103,20 +104,25 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 			base_brand = (getattr(s, "product_name", None) or s.brand_name or "").strip() or DEFAULT_BRAND_NAME or "App"
 			app_custom_title = ""
 			app_icon_override = None
+			app_favicon_override = None
 			if app_name:
 				try:
 					app_cfg = frappe.get_cached_doc("App Branding Config", app_name)
 					if getattr(app_cfg, "is_active", 0):
 						app_custom_title = (getattr(app_cfg, "custom_title", None) or "").strip()
+						app_favicon_override = safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
 						app_icon_override = (
-							safe_public_asset_url(getattr(app_cfg, "custom_favicon", None))
+							safe_public_asset_url(getattr(app_cfg, "custom_pwa_icon", None))
+							or safe_public_asset_url(getattr(app_cfg, "custom_square_icon", None))
+							or app_favicon_override
+							or safe_public_asset_url(getattr(app_cfg, "custom_compact_symbol", None))
 							or safe_public_asset_url(getattr(app_cfg, "custom_logo", None))
 						)
 				except Exception:
 					pass
 			brand = app_custom_title or (f"{base_brand} {app_meta['label']}" if app_meta else base_brand)
 			logo = safe_public_asset_url(s.global_logo, fallback=DEFAULT_FALLBACK_LOGO) or DEFAULT_FALLBACK_LOGO
-			favicon = safe_public_asset_url(s.global_favicon, fallback=logo) or logo
+			favicon = app_favicon_override or app_icon_override or safe_public_asset_url(s.global_favicon, fallback=logo) or logo
 			icon_src = (
 				app_icon_override
 				or safe_public_asset_url(getattr(s, "pwa_icon", None))
@@ -152,7 +158,7 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 	elif fav_enc not in (icon_192, icon_512):
 		icons.append({"src": fav_enc, "sizes": "any", "type": fav_type, "purpose": "any"})
 
-	return {
+	payload = {
 		"id": manifest_id,
 		"name": brand,
 		"short_name": _short_name(brand),
@@ -163,6 +169,9 @@ def _build_manifest_payload(app_name: str | None = None) -> dict:
 		"theme_color": theme_color,
 		"icons": icons,
 	}
+	if app_meta and app_meta.get("share_target"):
+		payload["share_target"] = app_meta["share_target"]
+	return payload
 
 
 try:
@@ -181,7 +190,20 @@ class ManifestPageRenderer(BaseRenderer):
 		return (self.path or "").strip("/") in _MANIFEST_PATHS
 
 	def render(self) -> Response:
-		payload = _build_manifest_payload(app_name=_app_from_path(self.path))
+		app = _app_from_path(self.path)
+		if app:
+			try:
+				installed = set(frappe.get_installed_apps() or [])
+				if installed and app not in installed:
+					return Response(
+						json.dumps({"error": f"Application '{app}' is not installed on this site."}),
+						status=404,
+						mimetype="application/json",
+						headers={"Cache-Control": "no-cache", "Vary": "Host"},
+					)
+			except Exception:
+				pass
+		payload = _build_manifest_payload(app_name=app)
 		return Response(
 			json.dumps(payload, indent=2),
 			status=200,

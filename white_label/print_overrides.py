@@ -35,7 +35,7 @@ def _enabled() -> bool:
 
 
 _UPSTREAM_PRINT_LOGO_RE = re.compile(
-	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk)/[^"\']*(?:logo|framework)[^"\']*(["\'])',
+	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk|insights|raven|lms|lending|wiki)/[^"\']*(?:logo|framework|learning)[^"\']*(["\'])',
 	re.IGNORECASE,
 )
 
@@ -54,7 +54,7 @@ def _print_logo_url() -> str | None:
 
 _POWERED_BY_HTML_BLOCK_RE = re.compile(
 	r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:powered\s+by|built\s+(?:with|on))\s+"
-	r"(?:<a\b[^>]*>)?\s*(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)\s*(?:</a>)?\s*[.!]?\s*"
+	r"(?:<a\b[^>]*>)?\s*(?:erpnext|raven|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki|insights|raven|learning|lms|lending))?)\s*(?:</a>)?\s*[.!]?\s*"
 	r"</(?:div|p|span|small|footer|td)>\s*",
 	re.IGNORECASE,
 )

@@ -26,6 +26,10 @@ import {
 	resolveSquareIcon,
 	swapInlineBrandSvg,
 } from "./logo_map";
+import { buildLabelAliasMap } from "../adapters/registry";
+import { isProtectedElement } from "../adapters/shared";
+
+const _LABEL_ALIAS_MAP = buildLabelAliasMap();
 
 let uiObserver = null;
 let themeObserver = null;
@@ -71,6 +75,9 @@ function applyVisibilityCss(visibility) {
 	if (visibility.hide_flow_utility) {
 		rules.push("button.dock-item[aria-label='Flow'], button[aria-label='Flow'].dock-item{display:none !important;}");
 	}
+	rules.push(
+		"@media (max-width: 640px){.navbar-brand img, .desktop-header img, .navbar-home img{max-width:110px !important;max-height:28px !important;width:auto !important;object-fit:contain !important;}}"
+	);
 	ensureStyleTag("visibility", rules.join("\n"));
 }
 
@@ -397,7 +404,12 @@ export function resolveDeskIconAppKey(img, config) {
 	for (const url of candidates) {
 		for (const [key, cfg] of Object.entries(apps)) {
 			if (!cfg || !cfg.is_active) continue;
+			if (cfg.custom_square_icon && url === cfg.custom_square_icon) return key;
+			if (cfg.custom_compact_symbol && url === cfg.custom_compact_symbol) return key;
+			if (cfg.custom_dark_compact_symbol && url === cfg.custom_dark_compact_symbol) return key;
+			if (cfg.custom_pwa_icon && url === cfg.custom_pwa_icon) return key;
 			if (cfg.custom_favicon && url === cfg.custom_favicon) return key;
+			if (cfg.custom_dark_logo && url === cfg.custom_dark_logo) return key;
 			if (cfg.custom_logo && url === cfg.custom_logo) return key;
 		}
 		const mapped = appKeyForSrc(url);
@@ -431,23 +443,8 @@ export function resolveDeskIconAppKey(img, config) {
 			const name = String(item.name || "").trim().toLowerCase();
 			if (dataId === title || dataId === name) return item.name || null;
 		}
-		const labelFallback = {
-			erp: "erpnext",
-			erpnext: "erpnext",
-			hr: "hrms",
-			"frappe hr": "hrms",
-			hrms: "hrms",
-			crm: "crm",
-			"frappe crm": "crm",
-			helpdesk: "helpdesk",
-			"frappe helpdesk": "helpdesk",
-			framework: "frappe",
-			"frappe framework": "frappe",
-			wiki: "wiki",
-			"frappe wiki": "wiki",
-		};
-		if (Object.prototype.hasOwnProperty.call(labelFallback, dataId)) {
-			return labelFallback[dataId];
+		if (Object.prototype.hasOwnProperty.call(_LABEL_ALIAS_MAP, dataId)) {
+			return _LABEL_ALIAS_MAP[dataId];
 		}
 	}
 	return null;
@@ -457,7 +454,7 @@ function isCustomNonUpstreamUrl(src) {
 	if (!src || typeof src !== "string") return false;
 	const s = src.trim();
 	if (!s || s.startsWith("data:image/svg+xml")) return false;
-	if (/^\/assets\/(frappe|erpnext|hrms|crm|helpdesk|insights|drive|gameplan|builder|mail|meet|lms|wiki|telephony)\//i.test(s)) {
+	if (/^\/assets\/(frappe|erpnext|hrms|crm|helpdesk|insights|raven|lending|drive|gameplan|builder|mail|meet|lms|wiki|telephony)\//i.test(s)) {
 		return false;
 	}
 	return isSafeAssetUrl(s);
@@ -481,6 +478,7 @@ function applyLogos(config) {
 	// 1. Navbar / header / splash wide logos.
 	const headerSelectors = [
 		".navbar-brand img",
+		".navbar-home img",
 		".desktop-header img",
 		".desktop-brand-logo img",
 		".app-brand img",
@@ -493,9 +491,26 @@ function applyLogos(config) {
 		if (img.closest && img.closest(".desktop-icon, .app-icon, .app-switcher-menu, .apps-screen")) return;
 		const src = img.getAttribute("src") || "";
 		const isSplash = Boolean(img.closest && img.closest(".splash"));
-		const target = isSplash && isSafeAssetUrl(assets.splash) ? assets.splash : navbarLogo;
-		if (!src || src.includes("/frappe/") || src.includes("/erpnext/") || src === assets.logo || src === assets.navbar_logo || src === assets.dark_logo) {
+		const isMobileViewport = typeof window !== "undefined" && window.innerWidth && window.innerWidth <= 640;
+		const isDesktopHeader = Boolean(img.closest && img.closest(".desktop-header, .navbar-home"));
+		const target = isSplash && isSafeAssetUrl(assets.splash)
+			? assets.splash
+			: (isMobileViewport && isDesktopHeader && squareIcon ? squareIcon : navbarLogo);
+		const isManagedBrandLogo = (
+			!src
+			|| src.includes("/frappe/")
+			|| src.includes("/erpnext/")
+			|| src.includes("/files/wl-profiles/")
+			|| src.includes("/files/wl-cache/")
+			|| src === assets.logo
+			|| src === assets.navbar_logo
+			|| src === assets.dark_logo
+			|| src === squareIcon
+			|| (img.dataset && img.dataset.wlManaged === "1")
+		);
+		if (isManagedBrandLogo) {
 			if (img.getAttribute("src") !== target) img.setAttribute("src", target);
+			if (img.dataset) img.dataset.wlManaged = "1";
 		}
 		img.style.setProperty("display", "inline-block", "important");
 		img.style.setProperty("visibility", "visible", "important");
@@ -504,7 +519,7 @@ function applyLogos(config) {
 
 	// 2. Desktop icons & app dock use the 5-tier SQUARE icon priority (never wide horizontal logo!).
 	document.querySelectorAll(".desktop-icon img, .app-icon img, .app-dock img, .app-switcher-menu img").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img)) return;
 		const appKey = resolveDeskIconAppKey(img, config);
 		const currentSrc = img.getAttribute("src") || "";
 		// Never overwrite an already-resolved custom app icon with a generic monogram when appKey is unknown.
@@ -525,7 +540,7 @@ function applyLogos(config) {
 
 	// 3. Replace remaining upstream switcher images by target-key using square icon priority.
 	document.querySelectorAll("img[src]").forEach((img) => {
-		if (img.closest && img.closest("[data-wl-skip]")) return;
+		if (isProtectedElement(img)) return;
 		if (img.closest && img.closest(".navbar-brand, .splash")) return;
 		const appKey = img.getAttribute("src") ? (() => {
 			const mapped = resolveLogoForSrc(config, img.getAttribute("src"));
@@ -582,6 +597,11 @@ function appKeyForSrc(src) {
 	if (src.includes("/hrms/")) return "hrms";
 	if (src.includes("/crm/")) return "crm";
 	if (src.includes("/helpdesk/desk/favicon")) return "helpdesk";
+	if (src.includes("/insights/")) return "insights";
+	if (src.includes("/raven/")) return "raven";
+	if (src.includes("/lms/")) return "lms";
+	if (src.includes("/lending/")) return "lending";
+	if (src.includes("/wiki/")) return "wiki";
 	if (src.includes("/helpdesk/desk/desk.png") || src.includes("/frappe/")) return "frappe";
 	return null;
 }
@@ -615,7 +635,7 @@ function updateBootAppData(config) {
 		const cfg = (config.apps || {})[meta.app_name];
 		if (cfg && cfg.is_active) {
 			if (cfg.custom_title) meta.app_title = cfg.custom_title;
-			meta.app_logo_url = resolveAppLogo(config, meta.app_name);
+			meta.app_logo_url = resolveSquareIcon(config, meta.app_name) || resolveAppLogo(config, meta.app_name);
 			if (cfg.custom_home_route) meta.app_home = cfg.custom_home_route;
 		}
 	});

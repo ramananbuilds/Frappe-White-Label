@@ -2,7 +2,9 @@
 // click events on matching anchors, and window.open ONLY for matched policy URLs.
 // Uses strict parsed hostname matching for `host` rules.
 
-const SKIP_LINK_CONTEXT = "[data-wl-skip],[data-wl-legal],.ql-editor,.timeline-item .content,.comment-box,.mail-content";
+import { isProtectedElement } from "../adapters/shared";
+
+let activeExtraProtectedSelectors = [];
 
 function hostMatches(host, domain) {
 	const h = String(host || "").toLowerCase().replace(/\.$/, "");
@@ -55,7 +57,7 @@ function stripLink(a) {
 }
 
 function shouldSkipAnchor(a) {
-	return Boolean(a && a.closest && a.closest(SKIP_LINK_CONTEXT));
+	return isProtectedElement(a, activeExtraProtectedSelectors);
 }
 
 function scrubAnchors(root, rules) {
@@ -86,11 +88,12 @@ function scrubAnchors(root, rules) {
 
 let activeCleanup = null;
 
-export function installLinkBlocker(policy) {
+export function installLinkBlocker(policy, opts = {}) {
 	if (activeCleanup) {
 		activeCleanup();
 		activeCleanup = null;
 	}
+	activeExtraProtectedSelectors = Array.isArray(opts.protected_selectors) ? opts.protected_selectors : [];
 	if (!policy || !policy.enabled) return () => {};
 	const rules = compilePatterns(policy.patterns || []);
 	if (!rules.length) return () => {};

@@ -72,6 +72,7 @@ class TestTenantPwaManifests(unittest.TestCase):
 		s = self._fake_settings()
 		seen = {}
 		with mock.patch.object(frappe, "get_cached_doc", side_effect=lambda dt, name=None: s if dt == "White Label Settings" else (_ for _ in ()).throw(KeyError())), \
+			mock.patch.object(frappe, "get_installed_apps", return_value=["frappe", "crm", "helpdesk", "hrms", "wiki", "white_label"]), \
 			mock.patch.object(wl_manifest, "get_optimized_asset_url", side_effect=lambda src, **kw: src):
 			for app in ("crm", "helpdesk", "hrms", "wiki"):
 				renderer = wl_manifest.ManifestPageRenderer(path=f"wl-manifest-{app}.json")

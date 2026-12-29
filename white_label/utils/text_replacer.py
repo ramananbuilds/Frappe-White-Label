@@ -187,6 +187,11 @@ def _compiled_rules() -> list[tuple[re.Pattern[str], str]]:
 				("Frappe CRM", "CRM", False),
 				("Frappe HR", "HR", False),
 				("Frappe Wiki", "Wiki", False),
+				("Frappe Insights", "Insights", False),
+				("Frappe Raven", "Raven", False),
+				("Frappe Learning", "Learning", False),
+				("Frappe LMS", "Learning", False),
+				("Frappe Lending", "Lending", False),
 				("ERPNext", display_brand, True),
 			):
 				if find.lower() in explicit_finds:

@@ -41,16 +41,26 @@ doc_events = {
 	},
 }
 
-# Override Frappe's /manifest.json so PWA installs use the configured brand.
+# Override Frappe's /manifest.json and per-app /wl-manifest-<app>.json routes so
+# PWA installs use the configured brand.
 page_renderer = ["white_label.www.manifest.ManifestPageRenderer"]
 website_route_rules = [
 	{"from_route": "/manifest.json", "to_route": "manifest"},
 	{"from_route": "/wl-manifest.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-crm.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-helpdesk.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-hrms.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-wiki.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-insights.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-raven.json", "to_route": "manifest"},
+	{"from_route": "/wl-manifest-lms.json", "to_route": "manifest"},
 ]
 
-# Lifecycle
+# Lifecycle (includes automatic discovery when OTHER apps are installed/removed)
 after_install = "white_label.install.after_install"
 after_migrate = "white_label.install.after_migrate"
+after_app_install = ["white_label.discovery.on_app_installed"]
+after_app_uninstall = ["white_label.discovery.on_app_uninstalled"]
 before_uninstall = "white_label.install.before_uninstall"
 
 # Keep App Branding Config in sync with frappe.get_installed_apps().

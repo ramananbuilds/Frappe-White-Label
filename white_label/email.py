@@ -42,12 +42,12 @@ _PROTECTED_EMAIL_TAGS = frozenset({
 # “Reset your Frappe password”.`) are NEVER modified.
 _STANDALONE_BOILERPLATE_RE = re.compile(
 	r"^\s*(?:"
-	r"Welcome\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
-	r"Log\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
-	r"Sign\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)|"
-	r"Your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+account(?:\s+is\s+ready)?|"
-	r"Reset\s+your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+password|"
-	r"(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)\s+(?:Notification|System\s+Notification|Account)"
+	r"Welcome\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)|"
+	r"Log\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)|"
+	r"Sign\s+in\s+to\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)|"
+	r"Your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)\s+account(?:\s+is\s+ready)?|"
+	r"Reset\s+your\s+(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)\s+password|"
+	r"(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)\s+(?:Notification|System\s+Notification|Account)"
 	r")\s*[.!:]?\s*$",
 	re.IGNORECASE,
 )
@@ -230,7 +230,7 @@ def _rewrite_generated_email_subject(subject: str) -> str:
 		return _apply_rules_safely(subject, rules)
 	# Exact leading vendor prefix ("ERPNext: Daily Digest" or "ERPNext Notification - ...").
 	m = re.match(
-		r"^(\s*(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki))?|ERPNext)(?:\s+(?:Notification|System\s+Notification|Account))?\s*[:|\-–—]\s*)(.*)$",
+		r"^(\s*(?:Frappe(?:\s+(?:Framework|Cloud|HR|CRM|Helpdesk|Wiki|Insights|Raven|Learning|LMS|Lending))?|ERPNext|Raven)(?:\s+(?:Notification|System\s+Notification|Account))?\s*[:|\-–—]\s*)(.*)$",
 		subject,
 		re.IGNORECASE,
 	)
@@ -271,7 +271,7 @@ def strip_standard_email_footer(message: str | None) -> str:
 		return message or ""
 	out = message
 	low = out.lower()
-	if "via_email_footer" not in low and "via_em" not in low and "default-mail-footer" not in low and "sent via" not in low:
+	if "via_email_footer" not in low and "via_em" not in low and "default-mail-footer" not in low and "sent via" not in low and "powered by" not in low:
 		return out
 
 	if "default-mail-footer" in low and ("via_email_footer" in low or "frappe.io" in low or "erpnext.com" in low):
@@ -306,13 +306,13 @@ def strip_standard_email_footer(message: str | None) -> str:
 	# "<small>Powered by ERPNext</small>", etc.) BEFORE generic text replacement runs,
 	# while preserving mid-sentence customer-authored prose.
 	out = re.sub(
-		r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:sent\s+via|powered\s+by)\s+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)\s*[.!]?\s*</(?:div|p|span|small|footer|td)>\s*",
+		r"<(?:div|p|span|small|footer|td)\b[^>]*>\s*(?:sent\s+via|powered\s+by)\s+(?:erpnext|raven|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki|insights|raven|learning|lms|lending))?)\s*[.!]?\s*</(?:div|p|span|small|footer|td)>\s*",
 		"",
 		out,
 		flags=re.IGNORECASE,
 	)
 	out = re.sub(
-		r"(?im)^[ \t]*(?:sent[ \t]+via|powered[ \t]+by)[ \t]+(?:erpnext|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*[.!]?[ \t]*\r?\n?",
+		r"(?im)^[ \t]*(?:sent[ \t]+via|powered[ \t]+by)[ \t]+(?:erpnext|raven|frappe(?:\s+(?:framework|cloud|hr|crm|helpdesk|wiki|insights|raven|learning|lms|lending))?)(?:[ \t]*\(\s*https?://[^\s)]*via_email_footer[^\s)]*\s*\))?[ \t]*[.!]?[ \t]*\r?\n?",
 		"",
 		out,
 	)
@@ -485,7 +485,7 @@ def _email_logo_url() -> str | None:
 
 
 _UPSTREAM_EMAIL_LOGO_RE = re.compile(
-	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk)/[^"\']*(?:logo|favicon|framework|desk)[^"\']*(["\'])',
+	r'(<img\b[^>]*\bsrc=["\'])(?:https?://[^"\']+)?/assets/(?:frappe|erpnext|hrms|crm|helpdesk|insights|raven|lms|lending|wiki)/[^"\']*(?:logo|favicon|framework|desk|learning)[^"\']*(["\'])',
 	re.IGNORECASE,
 )
 

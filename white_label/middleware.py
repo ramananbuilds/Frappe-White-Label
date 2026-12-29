@@ -6,6 +6,10 @@ import re
 
 import frappe
 
+from white_label.adapters.registry import (
+	get_adapter,
+	get_manifest_apps,
+)
 from white_label.boot import _get_bootinfo_payload
 from white_label.spa_defaults import SPA_DEFAULTS
 from white_label.utils.assets import (
@@ -46,7 +50,7 @@ _MASK_ICON_RE = re.compile(
 	re.IGNORECASE,
 )
 _ATTR_RE = re.compile(r'([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+))')
-_TENANT_MANIFEST_APPS = frozenset({"crm", "helpdesk", "hrms", "wiki"})
+_TENANT_MANIFEST_APPS = frozenset(get_manifest_apps(include_external=False).keys())
 _RAW_TEXT_TAGS = frozenset({"script", "style", "template"})
 _HTML_TOKEN_RE = re.compile(
 	r"(?P<comment><!--.*?-->)"
@@ -56,8 +60,12 @@ _HTML_TOKEN_RE = re.compile(
 )
 
 
+_APPLE_ITUNES_APP_RE = re.compile(
+	r'<meta\b[^>]*\bname=["\']apple-itunes-app["\'][^>]*>\s*',
+	re.IGNORECASE,
+)
 _UPSTREAM_SPLASH_HREF_RE = re.compile(
-	r"^/assets/(?:helpdesk|crm|hrms|wiki|frappe)/(?:desk/|frontend/)?manifest/apple-splash-",
+	r"^(?:/assets/(?:helpdesk|crm|hrms|wiki|insights|raven|lms|frappe)/(?:desk/|frontend/|raven/)?(?:manifest/)?apple-splash-|public/manifest/apple-splash-|/splash_screens/)",
 	re.IGNORECASE,
 )
 
@@ -286,19 +294,7 @@ def _safe_inline_json(data: dict) -> str:
 def _format_browser_title(config: dict, app_cfg: dict, app_name: str) -> str:
 	custom = (app_cfg.get("custom_title") or "").strip() if app_cfg.get("is_active") else ""
 	brand = (config.get("product_name") or config.get("brand_name") or "").strip()
-	app_label = custom or {
-		"crm": "CRM",
-		"helpdesk": "Helpdesk",
-		"hrms": "HR",
-		"wiki": "Wiki",
-		"lms": "Learning",
-		"insights": "Insights",
-		"builder": "Builder",
-		"drive": "Drive",
-		"gameplan": "Gameplan",
-		"mail": "Mail",
-		"meet": "Meet",
-	}.get(app_name, app_name.replace("_", " ").title())
+	app_label = custom or get_adapter(app_name, include_external=False).display_label
 	fmt = (config.get("browser_title_format") or "").strip()
 	if fmt and brand:
 		return fmt.replace("{app}", app_label).replace("{brand}", brand)
@@ -388,6 +384,8 @@ def _rewrite_wiki_page_favicon(response, config: dict) -> None:
 	app_cfg = (config.get("apps") or {}).get("wiki") or {}
 	favicon = (
 		safe_public_asset_url(app_cfg.get("custom_favicon"))
+		or safe_public_asset_url(app_cfg.get("custom_square_icon"))
+		or safe_public_asset_url(app_cfg.get("custom_compact_symbol"))
 		or safe_public_asset_url(assets.get("favicon"))
 		or safe_public_asset_url(assets.get("square_icon"))
 		or DEFAULT_FALLBACK_LOGO
@@ -412,6 +410,8 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	assets = config.get("assets") or {}
 	favicon = (
 		safe_public_asset_url(app_cfg.get("custom_favicon"))
+		or safe_public_asset_url(app_cfg.get("custom_square_icon"))
+		or safe_public_asset_url(app_cfg.get("custom_compact_symbol"))
 		or safe_public_asset_url(assets.get("favicon"))
 		or safe_public_asset_url(assets.get("square_icon"))
 		or safe_public_asset_url(app_cfg.get("custom_logo"))
@@ -432,6 +432,9 @@ def _rewrite_spa_head_metadata(body: str, config: dict, app_cfg: dict, app_name:
 	disabled_spa = set(config.get("disabled_spa_apps") or [])
 	if app_name not in disabled_spa:
 		body = _strip_upstream_apple_splash_links(body)
+		# Raven embeds an Apple Smart App Banner pointing at the upstream iOS binary (id=6741682327).
+		if app_name == "raven" and (config.get("visibility") or {}).get("hide_promotional_integrations", True):
+			body = _APPLE_ITUNES_APP_RE.sub("", body)
 	if app_name in _TENANT_MANIFEST_APPS and app_name not in disabled_spa and config.get("pwa_manifest_enabled", True):
 		body = _rewrite_manifest_links(body, f"/wl-manifest-{app_name}.json")
 

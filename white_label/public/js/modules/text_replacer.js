@@ -1,27 +1,17 @@
 // TreeWalker for text nodes plus attribute scan plus a single MutationObserver
 // to catch dynamic content. Skips scripts, styles, form inputs, editable areas,
-// legal notices, and customer-authored document values.
+// legal notices, chat messages, SQL editors, LMS lessons/certificates, and
+// customer-authored document values.
+import { isProtectedElement } from "../adapters/shared";
 
 const ATTRS = ["title", "alt", "placeholder", "aria-label", "aria-description", "data-original-title"];
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "SELECT", "CODE", "PRE"]);
-const SKIP_CONTAINER_SELECTOR = [
-	"[data-wl-skip]",
-	"[data-wl-legal]",
-	"[contenteditable='true']",
-	"[contenteditable='']",
-	".ql-editor",
-	".ce-block",
-	".frappe-control .control-value",
-	".like-disabled-input",
-	".timeline-item .content",
-	".comment-box",
-	".mail-content",
-].join(",");
+let activeExtraProtectedSelectors = [];
 
 function shouldSkipElement(el) {
 	if (!el || el.nodeType !== 1) return false;
 	if (SKIP_TAGS.has(el.tagName)) return true;
-	if (el.closest && el.closest(SKIP_CONTAINER_SELECTOR)) return true;
+	if (isProtectedElement(el, activeExtraProtectedSelectors)) return true;
 	return false;
 }
 
@@ -115,6 +105,7 @@ export function installTextReplacer(rules, opts = {}) {
 		activeCleanup();
 		activeCleanup = null;
 	}
+	activeExtraProtectedSelectors = Array.isArray(opts.protected_selectors) ? opts.protected_selectors : [];
 	if (!rules || !rules.length) return () => {};
 	const compiled = compile(rules);
 	if (!compiled.length) return () => {};

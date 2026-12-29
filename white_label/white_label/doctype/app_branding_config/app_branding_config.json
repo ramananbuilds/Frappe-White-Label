@@ -17,7 +17,12 @@
   "custom_description",
   "column_break_branding",
   "custom_logo",
+  "custom_dark_logo",
+  "custom_square_icon",
+  "custom_compact_symbol",
+  "custom_dark_compact_symbol",
   "custom_favicon",
+  "custom_pwa_icon",
   "custom_home_route",
   "section_visibility",
   "hide_about",
@@ -105,12 +110,44 @@
   {
    "fieldname": "custom_logo",
    "fieldtype": "Attach Image",
-   "label": "Custom Logo"
+   "label": "Custom Logo (Horizontal Light)",
+   "description": "Wide horizontal application logo for light headers and navbars."
+  },
+  {
+   "fieldname": "custom_dark_logo",
+   "fieldtype": "Attach Image",
+   "label": "Custom Dark Logo (Horizontal)",
+   "description": "Wide horizontal application logo for dark headers and navbars."
+  },
+  {
+   "fieldname": "custom_square_icon",
+   "fieldtype": "Attach Image",
+   "label": "Custom Square Icon",
+   "description": "1:1 square icon used for Desktop cards and app switchers. Never stretches wide logos."
+  },
+  {
+   "fieldname": "custom_compact_symbol",
+   "fieldtype": "Attach Image",
+   "label": "Custom Compact Symbol (Light)",
+   "description": "Compact brand symbol for collapsed sidebars and small light-theme slots."
+  },
+  {
+   "fieldname": "custom_dark_compact_symbol",
+   "fieldtype": "Attach Image",
+   "label": "Custom Compact Symbol (Dark)",
+   "description": "Compact brand symbol for collapsed sidebars and small dark-theme slots."
   },
   {
    "fieldname": "custom_favicon",
    "fieldtype": "Attach Image",
-   "label": "Custom Favicon"
+   "label": "Custom Favicon",
+   "description": "Browser tab icon (PNG/WebP/ICO recommended)."
+  },
+  {
+   "fieldname": "custom_pwa_icon",
+   "fieldtype": "Attach Image",
+   "label": "Custom PWA Icon",
+   "description": "Square 192x192 or 512x512 icon used in the per-app web manifest."
   },
   {
    "fieldname": "custom_home_route",

@@ -8,6 +8,98 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+First stable `0.3.0` release adding modular multi-application adapters, automatic
+per-site application discovery, explicit branding inheritance, portable ZIP
+branding profiles, per-app PWA manifests, and live-verified 8-app fixes across
+Frappe `version-15` and `version-16`.
+
+### Fixed Since `0.3.0-rc.1`
+
+- **Profile activation of untouched auto-discovered apps (`discovery.py`, `profiles.py`):**
+  Recorded `STATE_DEFAULT` for `is_active=0` on newly discovered `App Branding Config`
+  rows and allowed untouched empty stub rows to activate when applying a profile with
+  `preserve_overrides=True`, while still preserving explicit `STATE_DISABLED` opt-outs.
+- **Dark-mode navbar logo swap (`ui_overrides.js`):**
+  Recognized `/files/wl-profiles/`, `/files/wl-cache/`, `.navbar-home img`, and
+  `data-wl-managed` so switching between light and dark themes reliably swaps
+  `navbar_logo` ↔ `dark_logo` even when Frappe rendered the raw `Navbar Settings.app_logo`.
+- **Workspace sidebar icons (`ui_overrides.js`):**
+  Used `resolveSquareIcon()` for `frappe.boot.app_data[].app_logo_url` so Frappe v16
+  `28×28` sidebar `.header-logo` slots render crisp square icons instead of squishing
+  wide horizontal wordmarks.
+- **Mobile Desk header layout (`ui_overrides.js`):**
+  Swapped `.desktop-header .navbar-home img` to the square icon on `<=640px` viewports
+  and constrained max logo dimensions to eliminate overlap with the `"Desktop"` heading.
+- **Insights v3 & LMS v16 logo replacement (`adapters/insights.js`, `adapters/lms.js`, `spa_overrides.js`):**
+  Replaced Insights' Vite-inlined `data:image/svg+xml` `118×118` sidebar logo and LMS's
+  inline `viewBox="0 0 80 79"` icon in both sidebar and onboarding card.
+- **Customer-authored text protection (`adapters/shared.js`, `adapters/lms.js`):**
+  Protected Desk form fields, child-table grid cells, list rows (`Link`, `Data`, `Text`,
+  `.grid-body`, `.grid-row`, `.list-row-col`), and LMS course card descriptions
+  (`.short-introduction`, `.course-card`, `.course-description`).
+- **Per-app PWA manifest favicon (`www/manifest.py`):**
+  Preferred `app_cfg.custom_favicon` over `global_favicon` for `/wl-manifest-<app>.json`.
+- **Rollback fail-safe (`profiles.py`):**
+  Refused file deletion on rollback if external `File` reference lookup fails and logged
+  cleanup errors explicitly.
+
+### Tests
+
+- `128/128` standalone Python unit tests (`test_white_label_*.py`), `esbuild` JS
+  regression suite (`ALL PASSED`), Ruff clean, GitHub CI green across `version-15`
+  and `version-16`, plus live authenticated browser verification across 8 products
+  (ERP, HR, CRM, Helpdesk, Insights, Raven, LMS, Lending).
+
+## [0.3.0-rc.1] - 2026-12-29 (Prerelease)
+
+Modular multi-application white-labelling release candidate supporting all major
+Frappe ecosystem applications through declarative zero-import adapters, automatic
+lifecycle discovery, explicit branding inheritance, and hardened portable profiles.
+
+### Added
+
+- **Modular Python & JS adapter registry (`white_label/adapters/`, `white_label/public/js/adapters/`):**
+  Dedicated declarative adapters for `frappe`, `erpnext`, `hrms`, `crm`, `helpdesk`,
+  `insights`, `raven`, `lms`, `lending`, `wiki`, and `telephony`, plus safe `generic`
+  fallback and declarative `white_label_adapters` hook extension (no executable code).
+- **Automatic site-scoped app discovery (`white_label/discovery.py`):**
+  Reconciles `App Branding Config` on `after_app_install` and `after_app_uninstall`,
+  applying saved pending profile defaults to newly installed/blank fields without
+  overwriting explicit overrides or disabled (`0`) flags.
+- **Explicit override provenance (`white_label/inheritance.py`):**
+  Tracks `wl:branding_field_meta` states (`unconfigured`, `default`, `profile`,
+  `override`, `disabled`, `cleared`) so explicit `0` and `""` survive profile upgrades.
+- **Hardened portable branding profiles (`white_label/profiles.py`, `white_label/api/profiles.py`):**
+  Self-contained deterministic ZIP export/import/validate/preview/apply/rollback
+  with SHA-256 deduplication, magic-byte & dimension checks, duplicate/traversal/symlink
+  rejection, unreferenced-file cleanup, subsequent-admin-edit preservation, and full
+  `Branding Profiles` UI inside `White Label Settings`.
+- **Per-app PWA manifests (`white_label/www/manifest.py`):**
+  Explicit `/wl-manifest-<app>.json` routes for `crm`, `helpdesk`, `hrms`, `wiki`,
+  `insights`, `raven` (preserving `share_target`), and `lms`, returning HTTP `404`
+  for uninstalled applications.
+
+### Fixed
+
+- Resolved `email.py` early-exit guard missing `"powered by"` promotional footers.
+- Fixed `profiles.py` forbidden-key regex false-positive on `description` and
+  hardened rollback against mid-apply asset failure, suppressed exceptions, and
+  overwriting subsequent administrator edits.
+- Fixed `manifest.py` `_app_from_path()` reading `frappe.local.request.path` after
+  Frappe `website_route_rules` rewrites `self.path` to `"manifest"`.
+- Fixed Ruff `E402` import ordering in `white_label/utils/assets.py`.
+- Enforced `isProtectedElement()` across all JS override consumers (protecting
+  Insights SQL/CodeMirror editors, Raven chat/TipTap messages, LMS lessons &
+  certificates, and Lending loan/audit DocTypes).
+
+### Tests
+
+- Added `white_label/tests/test_white_label_v030.py` and
+  `white_label/tests/test_white_label_stage3a1.py` (`124/124` standalone Python,
+  `128/128` real Frappe `v16.68.0` Bench tests, Ruff clean, JS regression `ALL PASSED`).
+
 ## [0.2.0] - 2026-12-29
 
 First stable `0.2.0` release of the maintained multi-tenant Frappe v15 & v16
