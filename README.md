@@ -8,7 +8,7 @@ Builder, Mail, Meet, LMS).
 Maintained fork: [`ramananbuilds/Frappe-White-Label`](https://github.com/ramananbuilds/Frappe-White-Label)  
 Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label)
 
-> **Current prerelease:** `v0.2.0-rc.6` (PEP 440 Python package version: `0.2.0rc6`).
+> **Current prerelease:** `v0.2.0-rc.7` (PEP 440 Python package version: `0.2.0rc7`).
 > Verified on CI for both **Frappe `version-15`** and **Frappe `version-16`**.
 > Treat as a **release candidate** until your staging environment passes the
 > [staging checklist](#known-limitations--staging-checklist).
@@ -68,7 +68,7 @@ Original upstream: [`whoisshahab/Frappe-White-Label`](https://github.com/whoissh
 
 ```bash
 cd ~/frappe-bench
-bench get-app --branch v0.2.0-rc.3 https://github.com/ramananbuilds/Frappe-White-Label
+bench get-app --branch v0.2.0-rc.7 https://github.com/ramananbuilds/Frappe-White-Label
 bench --site <site> install-app white_label
 bench --site <site> migrate
 bench build --app white_label
@@ -81,7 +81,7 @@ bench restart
 Add the pinned ref to your image build (`apps.json` or `Dockerfile`):
 
 ```dockerfile
-ARG WHITE_LABEL_REF=v0.2.0-rc.3
+ARG WHITE_LABEL_REF=v0.2.0-rc.7
 RUN bench get-app --branch ${WHITE_LABEL_REF} https://github.com/ramananbuilds/Frappe-White-Label
 ```
 
@@ -130,7 +130,7 @@ sudo -u frappe -H env HOME=/home/frappe UV_CONFIG_FILE=/dev/null \
 ```bash
 cd ~/frappe-bench/apps/white_label
 git fetch --tags origin
-git checkout v0.2.0-rc.3
+git checkout v0.2.0-rc.7
 cd ~/frappe-bench
 bench --site <site> migrate
 bench build --app white_label
@@ -191,7 +191,7 @@ both `version-15` and `version-16`.
 
 ## Known Limitations & Staging Checklist
 
-Before promoting `v0.2.0-rc.3` to production, verify on a native Linux staging
+Before promoting `v0.2.0-rc.7` to production, verify on a native Linux staging
 environment:
 
 - Binary PDF generation via `wkhtmltopdf` (invoices, quotations, custom

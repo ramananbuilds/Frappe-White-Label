@@ -8,6 +8,46 @@ Python package versions follow [PEP 440](https://peps.python.org/pep-0440/)
 
 ## [Unreleased]
 
+## [0.2.0-rc.7] - 2026-12-29 (Prerelease)
+
+Seventh release candidate for multi-tenant Frappe v15 & v16 white-label branding.
+**Not marked as a stable production release.**
+
+### Fixed
+
+- **Customer-authored email content integrity (`white_label/email.py`):**
+  - Anchored boilerplate rewriting (`_STANDALONE_BOILERPLATE_RE`) to full standalone
+    lines so customer prose containing phrases like `"Welcome to ERPNext"` or
+    `"Reset your Frappe password"` is preserved verbatim.
+  - Added `_is_customer_authored_email_queue(doc)` (`reference_doctype == "Communication"`
+    or `doc.communication` set) so customer emails skip body/subject brand replacement
+    while continuing to strip `Sent via` / `Powered by` footers and rewrite email logo
+    and sender display name.
+  - Tightened `_rewrite_generated_email_subject()` to reject quoted and mid-sentence
+    customer subjects.
+  - Removed unused `apply_replacements_html` import (clears Ruff `F401`).
+- **Dark-mode token scoping (`white_label/public/js/modules/theme.js`):**
+  Scoped light polarity tokens to `:root:not([data-theme="dark"])` so dark Desk,
+  Form, and mobile views render true dark surfaces (`#171717`) while Light mode
+  preserves configured light tokens.
+- **Exact favicon derivatives (`white_label/utils/image_optimize.py`):**
+  Added `favicon_16` (`16×16`) and `favicon_32` (`32×32`) raster outputs alongside
+  existing icon sizes.
+
+### Documentation
+
+- **Frappe Pilot optional-app Nginx guidance (`README.md`):**
+  Documented regenerating Pilot's Nginx configuration (`pilot.tasks.setup_nginx`)
+  and restarting `<bench>-web.service` after CLI install/removal of optional apps
+  (verified with Wiki `v3.7.0`), plus editable metadata refresh via `uv pip install --no-deps -e`.
+
+### Tests
+
+- Added `white_label/tests/test_white_label_rc7.py` covering customer prose
+  preservation, `Communication`-backed email queue handling, dark-mode token
+  scoping, and `favicon_16`/`favicon_32` derivatives; wired `test_white_label_rc6`
+  and `test_white_label_rc7` explicitly into `.github/workflows/ci.yml`.
+
 ## [0.2.0-rc.6] - 2026-12-29 (Prerelease)
 
 Sixth release candidate for multi-tenant Frappe v15 & v16 white-label branding.
@@ -217,7 +257,11 @@ First release candidate for multi-tenant Frappe v15 & v16 white-label branding.
 Initial public release from upstream [`whoisshahab/Frappe-White-Label`](https://github.com/whoisshahab/Frappe-White-Label).
 (Note: this fork tracks its Python package version via PEP 440 starting at `0.2.0rc1` / tag `v0.2.0-rc.1`.)
 
-[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.3...HEAD
+[Unreleased]: https://github.com/ramananbuilds/Frappe-White-Label/compare/v0.2.0-rc.7...HEAD
+[0.2.0-rc.7]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.7
+[0.2.0-rc.6]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.6
+[0.2.0-rc.5]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.5
+[0.2.0-rc.4]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.4
 [0.2.0-rc.3]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.3
 [0.2.0-rc.2]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.2
 [0.2.0-rc.1]: https://github.com/ramananbuilds/Frappe-White-Label/releases/tag/v0.2.0-rc.1
